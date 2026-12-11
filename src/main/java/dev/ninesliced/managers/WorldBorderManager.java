@@ -3,6 +3,7 @@ package dev.ninesliced.managers;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.math.util.ChunkUtil;
 import com.hypixel.hytale.protocol.packets.worldmap.MapChunk;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import com.hypixel.hytale.protocol.packets.worldmap.MapImage;
 import com.hypixel.hytale.protocol.packets.worldmap.UpdateWorldMap;
 import com.hypixel.hytale.server.core.entity.entities.Player;
@@ -17,6 +18,7 @@ import dev.ninesliced.utils.WorldBorderRenderer;
 
 import javax.annotation.Nonnull;
 import java.util.ArrayList;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,7 @@ public class WorldBorderManager {
     private static WorldBorderManager instance;
 
     private final Set<String> registeredWorlds = new HashSet<>();
-    private final Map<String, Set<Long>> processedChunks = new ConcurrentHashMap<>();
+    private final Map<String, Map<Long, WeakReference<MapImage>>> processedChunks = new ConcurrentHashMap<>();
     private final Map<String, List<MapChunk>> chunksToResend = new ConcurrentHashMap<>();
 
     private WorldBorderManager() {
@@ -72,7 +74,7 @@ public class WorldBorderManager {
         String worldName = world.getName();
         if (!registeredWorlds.contains(worldName)) {
             registeredWorlds.add(worldName);
-            processedChunks.put(worldName, ConcurrentHashMap.newKeySet());
+            processedChunks.put(worldName, new ConcurrentHashMap<>());
         }
     }
 
@@ -80,7 +82,7 @@ public class WorldBorderManager {
      * Clears all caches. Call when border settings change globally.
      */
     public void clearAllCaches() {
-        processedChunks.values().forEach(Set::clear);
+        processedChunks.values().forEach(Map::clear);
     }
 
     /**
@@ -104,7 +106,7 @@ public class WorldBorderManager {
         }
 
         String worldName = world.getName();
-        Set<Long> processed = processedChunks.computeIfAbsent(worldName, k -> ConcurrentHashMap.newKeySet());
+        Map<Long, WeakReference<MapImage>> processed = processedChunks.computeIfAbsent(worldName, k -> new ConcurrentHashMap<>());
         List<MapChunk> toResend = chunksToResend.computeIfAbsent(worldName, k -> new ArrayList<>());
 
         try {
@@ -113,11 +115,11 @@ public class WorldBorderManager {
                 return;
             }
 
-            Object imagesField = ReflectionHelper.getFieldValueRecursive(mapManager, "images");
-            if (imagesField == null) {
-                return;
-            }
-
+            Object imageCache = ReflectionHelper.getFieldValueRecursive(mapManager, "imageCache");
+            if (imageCache == null) return;
+            // snapshot() takes the native cache lock and excludes in-progress renders.
+            Object imagesField = ReflectionHelper.invokeMethod(imageCache, "snapshot", new Class<?>[0], new Object[0]);
+            if (!(imagesField instanceof Long2ObjectMap<?>)) return;
             toResend.clear();
             processImageCache(imagesField, processed, toResend);
 
@@ -157,77 +159,31 @@ public class WorldBorderManager {
         }
     }
 
-    private void processImageCache(Object imagesMap, Set<Long> processed, List<MapChunk> toResend) {
-        try {
-            java.lang.reflect.Method entrySetMethod = null;
-            try {
-                entrySetMethod = imagesMap.getClass().getMethod("long2ObjectEntrySet");
-            } catch (NoSuchMethodException e1) {
-                try {
-                    entrySetMethod = imagesMap.getClass().getMethod("entrySet");
-                } catch (NoSuchMethodException e2) {
-                    return;
-                }
+    void processImageCache(Object imagesMap, Map<Long, WeakReference<MapImage>> processed, List<MapChunk> toResend) {
+        if (!(imagesMap instanceof Long2ObjectMap<?> images)) return;
+        for (var entry : images.long2ObjectEntrySet()) {
+            if (entry.getValue() != null) {
+                processImageEntry(entry.getLongKey(), entry.getValue(), processed, toResend);
             }
-
-            Object entrySet = entrySetMethod.invoke(imagesMap);
-            if (entrySet instanceof Iterable<?> entries) {
-                for (Object entry : entries) {
-                    processMapEntry(entry, processed, toResend);
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void processMapEntry(Object entry, Set<Long> processed, List<MapChunk> toResend) {
-        try {
-            long chunkIndex;
-            try {
-                java.lang.reflect.Method getLongKeyMethod = entry.getClass().getMethod("getLongKey");
-                chunkIndex = (long) getLongKeyMethod.invoke(entry);
-            } catch (NoSuchMethodException e) {
-                java.lang.reflect.Method getKeyMethod = entry.getClass().getMethod("getKey");
-                Object key = getKeyMethod.invoke(entry);
-                if (key instanceof Number n) {
-                    chunkIndex = n.longValue();
-                } else {
-                    return;
-                }
-            }
-
-            java.lang.reflect.Method getValueMethod = entry.getClass().getMethod("getValue");
-            Object imageEntry = getValueMethod.invoke(entry);
-
-            if (imageEntry != null) {
-                processImageEntry(chunkIndex, imageEntry, processed, toResend);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void processImageEntry(long chunkIndex, Object imageEntry, Set<Long> processed, List<MapChunk> toResend) {
-        if (processed.contains(chunkIndex)) {
-            return;
         }
-
+    }
+    private void processImageEntry(long chunkIndex, Object imageEntry, Map<Long, WeakReference<MapImage>> processed, List<MapChunk> toResend) {
         int chunkX = ChunkUtil.xOfChunkIndex(chunkIndex);
         int chunkZ = ChunkUtil.zOfChunkIndex(chunkIndex);
-
-        if (!WorldBorderRenderer.chunkIntersectsBorder(chunkX, chunkZ)) {
-            processed.add(chunkIndex);
-            return;
-        }
-
         try {
-            java.lang.reflect.Field imageField = imageEntry.getClass().getDeclaredField("image");
-            imageField.setAccessible(true);
-            Object mapImageObj = imageField.get(imageEntry);
-
+            Object mapImageObj = ReflectionHelper.getFieldValueRecursive(imageEntry, "image");
             if (mapImageObj instanceof MapImage mapImage) {
+                var previous = processed.get(chunkIndex);
+                if (previous != null && previous.get() == mapImage) return;
+                if (!WorldBorderRenderer.chunkIntersectsBorder(chunkX, chunkZ)) {
+                    processed.put(chunkIndex, new WeakReference<>(mapImage));
+                    return;
+                }
                 int[] pixels = MapImageCompat.unpackPixels(mapImage);
                 if (pixels != null && mapImage.width > 0 && mapImage.height > 0) {
                     WorldBorderRenderer.renderBorderOnData(pixels, mapImage.width, mapImage.height, chunkX, chunkZ);
                     MapImageCompat.repackPixels(mapImage, pixels);
-                    processed.add(chunkIndex);
+                    processed.put(chunkIndex, new WeakReference<>(mapImage));
                     toResend.add(new MapChunk(chunkX, chunkZ, mapImage));
                 }
             }

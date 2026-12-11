@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.11
+
+* Update to Hytale 0.8, targeting the `0.8.0` release API and server range `>=0.8.0 <0.9.0`
+* Access map trackers through `PlayerRef`, preserving exploration, waypoints and marker handling across world changes
+* Adapt surface refreshes and cave overlays to the new native image tracker, including pending requests and failed-image retry state; prevent queued updates from affecting a player after a world change
+* Include explored boundary tiles in map scanning without revealing unexplored bounding-box corners
+* Render world borders from the new image-cache snapshots and redraw them when a cached tile is regenerated
+* Use the synchronized block-marker iteration API and the relocated worldgen API for the location HUD
+* Move provider polling and metrics timers to the plugin task registry so they stop when the plugin unloads
+* Expand compatibility tests for image delivery, explored-only scanning, cave suppression and world-border rendering
+
 ## v1.3.10
 
 * Fix missing player icons in instances such as the Forgotten Temple and Goblin encounters: register the radar replacement in every world before removing native player icons, independently of exploration tracking

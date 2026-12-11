@@ -306,7 +306,7 @@ public class WaypointManager {
      */
     private static void forceRemoveAndResyncMarker(@Nonnull Player player, @Nonnull String markerId) {
         try {
-            var tracker = player.getWorldMapTracker();
+            var tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
             if (tracker == null) return;
 
             Object markerTrackerObj = ReflectionHelper.getFieldValueRecursive(tracker, "markerTracker");

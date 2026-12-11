@@ -1,6 +1,5 @@
 package dev.ninesliced.managers;
 
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.universe.world.World;
@@ -67,7 +66,7 @@ public class WarpPrivacyManager {
             }
         });
 
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(() -> {
+        plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 if (!shouldFilterWarps()) return;
 

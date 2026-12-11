@@ -273,15 +273,15 @@ Map data is saved per world. You can find the saved exploration files here: `mod
 
 ## Building
 
-Use JDK 25 or newer and Maven, then run `mvn clean verify`. The plugin targets Hytale `0.7.0` release.
+Use JDK 25 or newer and Maven, then run `mvn clean verify`. The plugin targets the Hytale `0.8.0` release API from the official Maven repository and supports servers in the range `>=0.8.0 <0.9.0`.
 
-If the `0.7.0` artifact has not yet appeared in Hytale's Maven release repository, install the official `HytaleServer.jar` from your Hytale 0.7.0 release installation into your local Maven cache first:
+To check a specific 0.8 hotfix, override the server dependency when building:
 
 ```shell
-mvn org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file "-Dfile=/path/to/HytaleServer.jar" -DgroupId=com.hypixel.hytale -DartifactId=Server -Dversion=0.7.0 -Dpackaging=jar -DgeneratePom=true
+mvn -Dhytale.version=0.8.1 clean verify
 ```
 
-The release update was compiled and tested against the official `0.7.0+10` server JAR. Tests do not replace an in-game server check.
+Compatibility checks cover both `0.8.0` and `0.8.1`. Tests do not replace an in-game server check.
 
 ## Credits
 

@@ -13,10 +13,10 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.universe.world.World;
-import com.hypixel.hytale.server.worldgen.chunk.ChunkGenerator;
-import com.hypixel.hytale.server.worldgen.chunk.ZoneBiomeResult;
-import com.hypixel.hytale.server.worldgen.biome.Biome;
-import com.hypixel.hytale.server.worldgen.zone.Zone;
+import com.hypixel.hytale.builtin.worldgen.chunk.ChunkGenerator;
+import com.hypixel.hytale.builtin.worldgen.chunk.ZoneBiomeResult;
+import com.hypixel.hytale.builtin.worldgen.biome.Biome;
+import com.hypixel.hytale.builtin.worldgen.zone.Zone;
 import com.hypixel.hytale.server.core.universe.world.worldgen.IWorldGen;
 
 import javax.annotation.Nonnull;
@@ -79,7 +79,7 @@ public class LocationHud extends CustomUIHud {
             int z = (int) position.z;
 
             try {
-                ZoneBiomeResult result = generator.generateZoneBiomeResultAt(seed, x, z);
+                ZoneBiomeResult result = generator.getZoneBiomeResultAt(seed, x, z);
                 Biome biome = result.getBiome();
                 Zone zone = result.getZoneResult().getZone();
 

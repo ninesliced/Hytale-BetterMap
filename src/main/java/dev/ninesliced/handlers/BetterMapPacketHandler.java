@@ -137,7 +137,7 @@ public class BetterMapPacketHandler implements SubPacketHandler {
             return;
         }
 
-        WorldMapTracker worldMapTracker = playerComponent.getWorldMapTracker();
+        WorldMapTracker worldMapTracker = playerRef.getWorldMapTracker();
         MapMarker marker = (MapMarker) worldMapTracker.getSentMarkers().get(packet.id);
         if (marker != null) {
             Transform transform = PositionUtil.toTransform(marker.transform);

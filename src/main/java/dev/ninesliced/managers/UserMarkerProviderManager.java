@@ -1,6 +1,5 @@
 package dev.ninesliced.managers;
 
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.universe.Universe;
@@ -67,7 +66,7 @@ public class UserMarkerProviderManager {
             }
         });
         
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(() -> {
+        plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 for (World world : monitoredWorlds) {
                     if (world == null) continue;

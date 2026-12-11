@@ -29,6 +29,7 @@ import dev.ninesliced.utils.PermissionsUtil;
 import dev.ninesliced.utils.ReflectionHelper;
 import dev.ninesliced.utils.WorldMapHook;
 
+import dev.ninesliced.utils.PlayerRefUtil;
 import javax.annotation.Nonnull;
 import java.util.Map;
 import java.util.UUID;
@@ -149,7 +150,7 @@ public class UserMarkerContextMenuProvider implements WorldMapManager.MarkerProv
 
     private void forceResyncAllMarkers(@Nonnull Player player) {
         try {
-            var tracker = player.getWorldMapTracker();
+            var tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
             if (tracker == null) return;
 
             Object markerTrackerObj = ReflectionHelper.getFieldValueRecursive(tracker, "markerTracker");

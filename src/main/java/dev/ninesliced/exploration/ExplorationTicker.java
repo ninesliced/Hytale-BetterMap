@@ -170,7 +170,7 @@ public class ExplorationTicker {
                     World playerWorld = player.getWorld();
                     if (playerWorld == null || !playerWorld.getName().equals(world.getName())) continue;
 
-                    WorldMapTracker tracker = player.getWorldMapTracker();
+                    WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                     if (tracker == null) continue;
 
                     TransformComponent tc = playerRef.getStore().getComponent(playerRef, TransformComponent.getComponentType());

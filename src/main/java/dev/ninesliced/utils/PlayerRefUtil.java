@@ -6,6 +6,8 @@ import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.Universe;
+import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
 import javax.annotation.Nonnull;
@@ -28,6 +30,13 @@ public final class PlayerRefUtil {
     @SuppressWarnings("deprecation")
     public static PlayerRef resolve(@Nonnull Player player) {
         return player.getPlayerRef();
+    }
+
+    /** Resolves the current world without blocking the map thread on the world thread. */
+    @Nullable
+    public static World getWorld(@Nonnull PlayerRef playerRef) {
+        var worldUuid = playerRef.getWorldUuid();
+        return worldUuid == null ? null : Universe.get().getWorld(worldUuid);
     }
 
     /**

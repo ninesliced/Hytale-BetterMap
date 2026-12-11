@@ -123,7 +123,7 @@ public class ExplorationListener {
                 LOGGER.info("[DEBUG] Loaded exploration data for " + playerName +
                            ", explored chunks: " + explorationData.getExploredChunks().getExploredChunks().size());
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 WorldMapHook.hookPlayerMapTracker(player, tracker);
                 WorldMapHook.hookWorldMapResolution(world);
 
@@ -151,7 +151,7 @@ public class ExplorationListener {
                     }, 4, TimeUnit.SECONDS);
                 }
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 WorldMapHook.restoreVanillaMapTracker(player, tracker);
                 LOGGER.info("Player " + playerName + " joined non-default world; leaving map vanilla.");
             }
@@ -183,7 +183,7 @@ public class ExplorationListener {
                 String playerName = PlayerRefUtil.getUsername(player);
                 LOGGER.info("[DEBUG] Player " + playerName + " leaving world " + worldName);
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
 
                 WorldMapHook.cleanupCaveModeOnDrain(player, world, tracker);
 
@@ -246,7 +246,7 @@ public class ExplorationListener {
             if (oldWorldName != null && !oldWorldName.equals(newWorldName)) {
                 LOGGER.info("[DEBUG] WORLD CHANGE DETECTED: " + playerName + " from " + oldWorldName + " to " + newWorldName);
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 if (tracker != null) {
                     LOGGER.info("[DEBUG] Unhooking tracker for old world " + oldWorldName);
                     WorldMapHook.unhookPlayerMapTracker(player, tracker);
@@ -266,7 +266,7 @@ public class ExplorationListener {
             if (!isTrackedWorld(newWorld)) {
                 MapAnchorManager.getInstance().clearAnchor(player);
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 if (tracker != null) {
                     WorldMapHook.restoreVanillaMapTracker(player, tracker);
                 }
@@ -285,7 +285,7 @@ public class ExplorationListener {
                 LOGGER.info("[DEBUG] Loading data for world: " + newWorldName);
                 ExplorationManager.getInstance().loadPlayerData(player, newWorldName);
 
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 if (tracker != null) {
                     LOGGER.info("[DEBUG] Hooking tracker for world " + newWorldName);
                     WorldMapHook.hookPlayerMapTracker(player, tracker);

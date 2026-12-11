@@ -13,7 +13,6 @@
  */
 package dev.ninesliced.hstats;
 
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.universe.Universe;
 
 import java.io.IOException;
@@ -58,7 +57,7 @@ public class HStats {
 
         logMetrics();
         addModToServer();
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(this::logMetrics, 5, 5, TimeUnit.MINUTES);
+        dev.ninesliced.BetterMap.get().getTaskRegistry().scheduleAtFixedRate(this::logMetrics, 5, 5, TimeUnit.MINUTES);
     }
 
     public HStats(String modUUID) {

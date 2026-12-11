@@ -45,11 +45,6 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
                 return;
             }
 
-            var markers = resource.getMarkers();
-            if (markers == null || markers.isEmpty()) {
-                return;
-            }
-
             ModConfig globalConfig = ModConfig.getInstance();
             boolean canOverridePoi = viewer != null && PermissionsUtil.canOverridePoi(viewer);
             boolean canOverrideUnexplored = viewer != null && PermissionsUtil.canOverrideUnexploredPoi(viewer);
@@ -114,7 +109,7 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
                 ? viewer.getPlayerConfigData().getPerWorldData(world.getName())
                 : null;
 
-            markers.forEach((x, y, z, markerData) -> {
+            resource.forEach((x, y, z, markerData) -> {
                 String markerId = markerData.getMarkerId();
                 if (markerId == null) {
                     return;

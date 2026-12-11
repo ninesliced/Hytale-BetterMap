@@ -1,6 +1,5 @@
 package dev.ninesliced.managers;
 
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.event.events.player.AddPlayerToWorldEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
@@ -83,7 +82,7 @@ public class PoiPrivacyManager {
             updatePrivacyState();
         }
 
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(() -> {
+        plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 if (!shouldFilterPois()) return;
 

@@ -258,13 +258,13 @@ public class WorldMapHook {
             Set<Long> loadedCave = state.getLoadedCaveChunks();
             if (!loadedCave.isEmpty()) {
                 try {
-                    Object loadedObj = ReflectionHelper.getFieldValueRecursive(tracker, "loaded");
+                    Object loadedObj = TrackerImageAccess.loaded(tracker);
                     if (loadedObj instanceof Set) {
                         @SuppressWarnings("unchecked")
                         Set<Long> trackerLoaded = (Set<Long>) loadedObj;
                         runWithTrackerWriteLock(tracker, () -> {
                             for (Long caveIdx : loadedCave) {
-                                trackerLoaded.remove(caveIdx);
+                                TrackerImageAccess.forget(tracker, caveIdx);
                             }
                         });
                         LOGGER.info("[CAVE DRAIN] Removed " + loadedCave.size() +
@@ -302,8 +302,6 @@ public class WorldMapHook {
      */
     public static void hookPlayerMapTracker(@Nonnull Player player, @Nonnull WorldMapTracker tracker) {
         try {
-            ReflectionHelper.setFieldValueRecursive(tracker, "viewRadiusOverride", 999);
-
             World world = player.getWorld();
             if (world != null) {
                 sendMapSettingsToPlayer(player);
@@ -312,7 +310,11 @@ public class WorldMapHook {
             ExplorationTracker.PlayerExplorationData explorationData = ExplorationTracker.getInstance().getOrCreatePlayerData(player);
             RestrictedSpiralIterator customIterator = new RestrictedSpiralIterator(explorationData, tracker);
 
-            ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", customIterator);
+            runWithTrackerWriteLock(tracker, () -> {
+                tracker.setViewRadiusOverride(999);
+                ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", customIterator);
+                TrackerImageAccess.restartScan(tracker);
+            });
 
             LOGGER.info("Hooked map tracker for player: " + PlayerRefUtil.getUsername(player));
         } catch (Exception e) {
@@ -348,27 +350,11 @@ public class WorldMapHook {
 
             CircleSpiralIterator vanillaIterator = new CircleSpiralIterator();
             vanillaIterator.init(mapChunkX, mapChunkZ, 0, 999);
-            ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", vanillaIterator);
-            ReflectionHelper.setFieldValueRecursive(tracker, "viewRadiusOverride", null);
-
             runWithTrackerWriteLock(tracker, () -> {
-                try {
-                    Object pendingReloadFutures = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadFutures");
-                    if (pendingReloadFutures instanceof Map) {
-                        ((Map<?, ?>) pendingReloadFutures).clear();
-                    }
-                } catch (Exception e) {
-                    LOGGER.fine("Could not clear pendingReloadFutures: " + e.getMessage());
-                }
-
-                try {
-                    Object pendingReloadChunks = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadChunks");
-                    if (pendingReloadChunks instanceof Set) {
-                        ((Set<?>) pendingReloadChunks).clear();
-                    }
-                } catch (Exception e) {
-                    LOGGER.fine("Could not clear pendingReloadChunks: " + e.getMessage());
-                }
+                ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", vanillaIterator);
+                tracker.setViewRadiusOverride(null);
+                TrackerImageAccess.clearPending(tracker);
+                TrackerImageAccess.restartScan(tracker);
             });
 
             try {
@@ -396,8 +382,6 @@ public class WorldMapHook {
                 ((RestrictedSpiralIterator) spiralIterator).stop();
             }
 
-            ReflectionHelper.setFieldValueRecursive(tracker, "viewRadiusOverride", null);
-
             int mapChunkX = 0;
             int mapChunkZ = 0;
             Ref<EntityStore> ref = player.getReference();
@@ -412,9 +396,11 @@ public class WorldMapHook {
 
             CircleSpiralIterator vanillaIterator = new CircleSpiralIterator();
             vanillaIterator.init(mapChunkX, mapChunkZ, 0, 999);
-            ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", vanillaIterator);
-
-            ReflectionHelper.setFieldValueRecursive(tracker, "updateTimer", 0.0f);
+            runWithTrackerWriteLock(tracker, () -> {
+                tracker.setViewRadiusOverride(null);
+                ReflectionHelper.setFieldValueRecursive(tracker, "spiralIterator", vanillaIterator);
+                TrackerImageAccess.restartScan(tracker);
+            });
 
             LOGGER.info("Restored vanilla map tracker for player: " + PlayerRefUtil.getUsername(player) + " at map chunk (" + mapChunkX + ", " + mapChunkZ + ")");
         } catch (Exception e) {
@@ -646,7 +632,7 @@ public class WorldMapHook {
         float imageScale = settings.getImageScale();
         int imageSize = MathUtil.fastFloor(32.0F * imageScale);
 
-        Object loadedObj = ReflectionHelper.getFieldValueRecursive(tracker, "loaded");
+        Object loadedObj = TrackerImageAccess.loaded(tracker);
         @SuppressWarnings("unchecked")
         Set<Long> trackerLoaded = (loadedObj instanceof Set) ? (Set<Long>) loadedObj : null;
 
@@ -672,6 +658,7 @@ public class WorldMapHook {
                                                   @Nonnull CaveModeManager.DynamicCaveModeState state,
                                                   int imageSize) {
         try {
+            if (player.getWorld() != world || CaveModeManager.getInstance().getState(player) != state) return;
             int playerMapChunkX = ((int) Math.floor(playerX)) >> 5;
             int playerMapChunkZ = ((int) Math.floor(playerZ)) >> 5;
 
@@ -733,6 +720,12 @@ public class WorldMapHook {
                     pendingCaveChunks.remove(pendingIdx);
                     continue;
                 }
+                if (future.isCompletedExceptionally()) {
+                    pendingCaveChunks.remove(pendingIdx);
+                    pendingCaveModeFutures.remove(playerName + "_" + pendingIdx);
+                    failedChunks.add(pendingIdx);
+                    continue;
+                }
                 if (future.isDone()) {
                     pendingCaveChunks.remove(pendingIdx);
                     pendingCaveModeFutures.remove(playerName + "_" + pendingIdx);
@@ -751,10 +744,6 @@ public class WorldMapHook {
                     } else {
                         failedChunks.add(pendingIdx);
                     }
-                } else if (future.isCompletedExceptionally()) {
-                    pendingCaveChunks.remove(pendingIdx);
-                    pendingCaveModeFutures.remove(playerName + "_" + pendingIdx);
-                    failedChunks.add(pendingIdx);
                 }
             }
 
@@ -952,11 +941,12 @@ public class WorldMapHook {
                 pendingTrackerModifications
                         .computeIfAbsent(pName, k -> new java.util.concurrent.ConcurrentLinkedQueue<>())
                         .add(() -> {
+                            if (player.getWorld() != world || CaveModeManager.getInstance().getState(player) != state) return;
                             for (Long idx : finalTrackerToRemove) {
-                                trackerLoaded.remove(idx);
+                                TrackerImageAccess.forget(tracker, idx);
                             }
                             for (Long idx : finalTrackerToAdd) {
-                                trackerLoaded.add(idx);
+                                TrackerImageAccess.markLoaded(tracker, idx);
                             }
                             // Evict excess surface chunks to keep the set bounded.
                             int totalLoaded = trackerLoaded.size();
@@ -976,7 +966,7 @@ public class WorldMapHook {
                                 }));
                                 int toRemove = totalLoaded - maxChunks;
                                 for (int i = 0; i < toRemove && i < surfaceToEvict.size(); i++) {
-                                    trackerLoaded.remove(surfaceToEvict.get(i));
+                                    TrackerImageAccess.forget(tracker, surfaceToEvict.get(i));
                                 }
                             }
                         });
@@ -985,6 +975,7 @@ public class WorldMapHook {
             if (!finalChunksToSend.isEmpty() || !finalChunksToUnload.isEmpty()) {
                 world.execute(() -> {
                     try {
+                        if (player.getWorld() != world || CaveModeManager.getInstance().getState(player) != state) return;
                         Ref<EntityStore> ref = player.getReference();
                         if (ref == null || !ref.isValid()) return;
 
@@ -1030,7 +1021,7 @@ public class WorldMapHook {
             }
             state.getPendingCaveChunks().clear();
 
-            Object loadedObj = ReflectionHelper.getFieldValueRecursive(tracker, "loaded");
+            Object loadedObj = TrackerImageAccess.loaded(tracker);
             @SuppressWarnings("unchecked")
             Set<Long> trackerLoaded = (loadedObj instanceof Set) ? (Set<Long>) loadedObj : new HashSet<>();
 
@@ -1042,7 +1033,7 @@ public class WorldMapHook {
             }
             runWithTrackerWriteLock(tracker, () -> {
                 for (Long caveChunkIdx : loadedCaveChunks) {
-                    trackerLoaded.remove(caveChunkIdx);
+                    TrackerImageAccess.forget(tracker, caveChunkIdx);
                 }
             });
 
@@ -1091,7 +1082,7 @@ public class WorldMapHook {
 
     private static void manageLoadedChunks(@Nonnull Player player, @Nonnull WorldMapTracker tracker, int cx, int cz) {
         try {
-            Object loadedObj = ReflectionHelper.getFieldValueRecursive(tracker, "loaded");
+            Object loadedObj = TrackerImageAccess.loaded(tracker);
             if (!(loadedObj instanceof Set))
                 return;
             
@@ -1129,7 +1120,7 @@ public class WorldMapHook {
                         toUnload.add(idx);
                     }
                 }
-                toUnload.forEach(loaded::remove);
+                toUnload.forEach(index -> TrackerImageAccess.forget(tracker, index));
             });
 
             if (toUnload.isEmpty()) return;
@@ -1174,15 +1165,15 @@ public class WorldMapHook {
 
     private static void forceTrackerUpdate(@Nonnull Player player, @Nonnull WorldMapTracker tracker, double x, double z) {
         try {
-            Object spiralIterator = ReflectionHelper.getFieldValueRecursive(tracker, "spiralIterator");
-            if (spiralIterator instanceof RestrictedSpiralIterator restrictedIterator) {
-                int chunkX = (int) Math.floor(x) >> 5;
-                int chunkZ = (int) Math.floor(z) >> 5;
-
-                restrictedIterator.init(chunkX, chunkZ, 0, 999);
-            }
-
-            ReflectionHelper.setFieldValueRecursive(tracker, "updateTimer", 0.0f);
+            runWithTrackerWriteLock(tracker, () -> {
+                Object spiralIterator = ReflectionHelper.getFieldValueRecursive(tracker, "spiralIterator");
+                if (spiralIterator instanceof RestrictedSpiralIterator restrictedIterator) {
+                    int chunkX = (int) Math.floor(x) >> 5;
+                    int chunkZ = (int) Math.floor(z) >> 5;
+                    restrictedIterator.init(chunkX, chunkZ, 0, 999);
+                }
+                TrackerImageAccess.restartScan(tracker);
+            });
         } catch (Exception e) {
             LOGGER.warning("[DEBUG] Failed to force tracker update: " + e.getMessage());
         }
@@ -1200,7 +1191,7 @@ public class WorldMapHook {
             World world = player.getWorld();
             if (world == null) return;
 
-            WorldMapTracker tracker = player.getWorldMapTracker();
+            WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
             if (tracker == null) return;
 
             CaveModeManager caveManager = CaveModeManager.getInstance();
@@ -1219,25 +1210,6 @@ public class WorldMapHook {
                 state.clearLoadedCaveChunks();
                 state.getPendingCaveChunks().clear();
             }
-
-            runWithTrackerWriteLock(tracker, () -> {
-                try {
-                    Object pendingReloadChunks = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadChunks");
-                    if (pendingReloadChunks != null) {
-                        java.lang.reflect.Method clearMethod = pendingReloadChunks.getClass().getMethod("clear");
-                        clearMethod.invoke(pendingReloadChunks);
-                        LOGGER.info("[MAP REFRESH] Cleared pendingReloadChunks");
-                    }
-                    Object pendingReloadFutures = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadFutures");
-                    if (pendingReloadFutures != null) {
-                        java.lang.reflect.Method clearMethod = pendingReloadFutures.getClass().getMethod("clear");
-                        clearMethod.invoke(pendingReloadFutures);
-                        LOGGER.info("[MAP REFRESH] Cleared pendingReloadFutures");
-                    }
-                } catch (Exception e) {
-                    LOGGER.fine("[MAP REFRESH] Could not clear pending reload state: " + e.getMessage());
-                }
-            });
 
             Object spiralIterator = ReflectionHelper.getFieldValueRecursive(tracker, "spiralIterator");
             if (spiralIterator instanceof RestrictedSpiralIterator restrictedIterator) {
@@ -1395,7 +1367,7 @@ public class WorldMapHook {
             if (player == null) continue;
 
             try {
-                WorldMapTracker tracker = player.getWorldMapTracker();
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 if (tracker == null) continue;
 
                 Object spiralIterator = ReflectionHelper.getFieldValueRecursive(tracker, "spiralIterator");
@@ -1438,7 +1410,7 @@ public class WorldMapHook {
             if (player == null) continue;
 
             try {
-                clearMarkerCaches(player.getWorldMapTracker());
+                clearMarkerCaches(PlayerRefUtil.resolve(player).getWorldMapTracker());
             } catch (Exception e) {
                 LOGGER.fine("Failed to clear marker cache for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
             }
@@ -1447,7 +1419,7 @@ public class WorldMapHook {
 
     public static void clearPlayerMarkerCache(@Nonnull Player player) {
         try {
-            clearMarkerCaches(player.getWorldMapTracker());
+            clearMarkerCaches(PlayerRefUtil.resolve(player).getWorldMapTracker());
         } catch (Exception e) {
             LOGGER.fine("Failed to clear marker cache for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
         }
@@ -1670,7 +1642,6 @@ public class WorldMapHook {
                 this.currentGoalRadius = endRadius;
 
                 try {
-                    Player player = tracker.getPlayer();
                     if (data == null) {
                         this.currentIterator = Collections.emptyIterator();
                         this.initialized = true;
@@ -1681,7 +1652,7 @@ public class WorldMapHook {
                     Set<Long> mapChunksSet;
                     
                     if (ModConfig.getInstance().isShareAllExploration()) {
-                        World world = player.getWorld();
+                        World world = PlayerRefUtil.getWorld(tracker.getPlayerRef());
                         String worldName = world != null ? world.getName() : "world";
                         Set<Long> exploredWorldChunks = ExplorationManager.getInstance().getAllExploredChunks(worldName);
                         currentExploredVersion = exploredWorldChunks.size();
@@ -1734,6 +1705,8 @@ public class WorldMapHook {
                         boundaryChunks.add(com.hypixel.hytale.math.util.ChunkUtil.indexChunk(bounds.minX >> 1, bounds.maxZ >> 1));
                         boundaryChunks.add(com.hypixel.hytale.math.util.ChunkUtil.indexChunk(bounds.maxX >> 1, bounds.maxZ >> 1));
                     }
+                    // Bounding-box corners can lie outside explored terrain. Only render known tiles.
+                    boundaryChunks.retainAll(mapChunksSet);
 
                     boolean boundaryChunksChanged = cachedBoundaryChunks == null ||
                             !boundaryChunks.equals(cachedBoundaryChunks);
@@ -1791,7 +1764,8 @@ public class WorldMapHook {
                     this.targetMapChunks.addAll(boundaryChunks);
                     this.targetMapChunks.addAll(limitedRankedChunks);
 
-                    this.currentIterator = limitedRankedChunks.iterator();
+                    // Corners excluded from the distance ranking must still be visited by the native scanner.
+                    this.currentIterator = this.targetMapChunks.iterator();
                     this.initialized = true;
 
                     if (++cleanupTimer > 100) {
@@ -1856,8 +1830,8 @@ public class WorldMapHook {
          */
         private void cleanupStalePendingReloads(List<Long> currentTargetChunks) {
             try {
-                Object pendingReloadChunksObj = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadChunks");
-                Object pendingReloadFuturesObj = ReflectionHelper.getFieldValueRecursive(tracker, "pendingReloadFutures");
+                Object pendingReloadChunksObj = TrackerImageAccess.reloads(tracker);
+                Object pendingReloadFuturesObj = TrackerImageAccess.requests(tracker);
 
                 boolean hasPendingChunks = pendingReloadChunksObj instanceof Set<?> pendingSet && !pendingSet.isEmpty();
                 boolean hasPendingFutures = pendingReloadFuturesObj instanceof Map<?, ?> futuresMap && !futuresMap.isEmpty();
@@ -1896,6 +1870,7 @@ public class WorldMapHook {
                     }
 
                     if (removedChunks > 0 || removedFutures > 0) {
+                        TrackerImageAccess.publishRequests(tracker);
                         LOGGER.fine("Cleaned up stale pending reloads: " + removedChunks + " chunks, " + removedFutures + " futures");
                     }
                 });
@@ -1906,7 +1881,7 @@ public class WorldMapHook {
 
         private void cleanupFarChunks(List<Long> keepChunks) {
             try {
-                Object loadedObj = ReflectionHelper.getFieldValue(tracker, "loaded");
+                Object loadedObj = TrackerImageAccess.loaded(tracker);
                 if (!(loadedObj instanceof Set<?> loadedSet)) {
                     return;
                 }
@@ -1932,13 +1907,14 @@ public class WorldMapHook {
                 });
 
                 if (!toRemovePackets.isEmpty()) {
-                    Player p = tracker.getPlayer();
-                    World w = p != null ? p.getWorld() : null;
+                    PlayerRef playerRef = tracker.getPlayerRef();
+                    World w = PlayerRefUtil.getWorld(playerRef);
                     if (w != null) {
                         final List<MapChunk> packets = new ArrayList<>(toRemovePackets);
                         w.execute(() -> {
+                            if (stopped || PlayerRefUtil.getWorld(playerRef) != w) return;
                             UpdateWorldMap pkt = new UpdateWorldMap(packets.toArray(new MapChunk[0]), null, null);
-                            sendPacket(p, pkt);
+                            playerRef.getPacketHandler().write(pkt);
                         });
                     }
                 }

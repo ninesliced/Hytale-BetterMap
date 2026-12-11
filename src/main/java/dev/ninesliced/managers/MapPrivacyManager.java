@@ -12,7 +12,6 @@ import java.util.logging.Logger;
 import dev.ninesliced.utils.PlayerRefUtil;
 
 import com.hypixel.hytale.component.Holder;
-import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.command.system.CommandSender;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
@@ -81,7 +80,7 @@ public class MapPrivacyManager {
             this.applyPlayerSettings(event.getPlayer(), event.getPlayer().getWorld());
         });
 
-        HytaleServer.SCHEDULED_EXECUTOR.scheduleAtFixedRate(() -> {
+        plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 for (World world : this.monitoredWorlds) {
                     if (world == null) continue;
@@ -121,7 +120,7 @@ public class MapPrivacyManager {
                             Player player = holder.getComponent(Player.getComponentType());
                             if (player == null) continue;
 
-                            WorldMapTracker tracker = player.getWorldMapTracker();
+                            WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
 
                             UUID playerUuid = playerRef.getUuid();
                             PlayerConfig playerConfig = playerUuid != null
@@ -218,7 +217,7 @@ public class MapPrivacyManager {
         }
 
         try {
-            WorldMapTracker tracker = player.getWorldMapTracker();
+            WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
 
             if (hide) {
                 tracker.setPlayerMapFilter(ignored -> false);

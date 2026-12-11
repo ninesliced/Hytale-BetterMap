@@ -1,5 +1,6 @@
 package dev.ninesliced.commands.bettermap;
 
+import dev.ninesliced.utils.PlayerRefUtil;
 import javax.annotation.Nonnull;
 
 import com.hypixel.hytale.component.Ref;
@@ -50,7 +51,7 @@ public class MarkerTeleportContextCommand extends AbstractPlayerCommand {
         }
 
         String markerId = this.markerIdArg.get(context);
-        MapMarker marker = player.getWorldMapTracker().getSentMarkers().get(markerId);
+        MapMarker marker = PlayerRefUtil.resolve(player).getWorldMapTracker().getSentMarkers().get(markerId);
         if (marker == null) {
             context.sendMessage(Message.raw("Marker not found."));
             return;

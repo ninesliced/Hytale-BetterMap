@@ -6,14 +6,15 @@
 
     <groupId>dev.ninesliced</groupId>
     <artifactId>BetterMap</artifactId>
-    <version>1.3.10</version>
+    <version>1.3.11</version>
 
     <properties>
-        <!-- Matches java.targetversion in the Hytale 0.7.0 server build. -->
+        <!-- Matches the Java target of the Hytale 0.8 server API. -->
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <hytale.version>0.8.0</hytale.version>
     </properties>
 
     <repositories>
@@ -34,8 +35,8 @@
         <dependency>
             <groupId>com.hypixel.hytale</groupId>
             <artifactId>Server</artifactId>
-            <!-- Hytale 0.7.0 release API. -->
-            <version>0.7.0</version>
+            <!-- Hytale 0.8 release API. -->
+            <version>${hytale.version}</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>
