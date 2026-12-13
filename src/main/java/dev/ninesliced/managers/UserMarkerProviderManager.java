@@ -1,9 +1,11 @@
 package dev.ninesliced.managers;
 
+import com.hypixel.hytale.event.EventPriority;
 import com.hypixel.hytale.server.core.event.events.player.PlayerConnectEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerReadyEvent;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.events.RemoveWorldEvent;
 import com.hypixel.hytale.server.core.universe.world.worldmap.WorldMapManager;
 import dev.ninesliced.BetterMap;
 import dev.ninesliced.configs.ModConfig;
@@ -66,6 +68,13 @@ public class UserMarkerProviderManager {
             }
         });
         
+        plugin.getEventRegistry().registerGlobal(EventPriority.LAST, RemoveWorldEvent.class, event -> {
+            if (!event.isCancelled()) {
+                onWorldUnload(event.getWorld());
+                PlayerRadarManager.getInstance().unregisterForWorld(event.getWorld().getName());
+            }
+        });
+        
         plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 for (World world : monitoredWorlds) {
@@ -99,6 +108,7 @@ public class UserMarkerProviderManager {
      * Called when a world is unloaded to clean up.
      */
     public void onWorldUnload(@Nonnull World world) {
+        monitoredWorlds.remove(world);
         backedUpPersonalProviders.remove(world);
         backedUpSharedProviders.remove(world);
     }
