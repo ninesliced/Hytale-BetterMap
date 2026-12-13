@@ -83,8 +83,8 @@ public class MapPrivacyManager {
         plugin.getTaskRegistry().scheduleAtFixedRate(() -> {
             try {
                 for (World world : this.monitoredWorlds) {
-                    if (world == null) continue;
-                    this.refreshWorldProviders(world);
+                    if (world == null || !world.isAlive()) continue;
+                    world.execute(() -> this.refreshWorldProviders(world));
                 }
             } catch (Exception e) {
                 LOGGER.warning("Error in privacy provider poller: " + e.getMessage());
@@ -115,9 +115,7 @@ public class MapPrivacyManager {
                         for (PlayerRef playerRef : world.getPlayerRefs()) {
                             if (playerRef == null) continue;
 
-                            Holder<EntityStore> holder = playerRef.getHolder();
-                            if (holder == null) continue;
-                            Player player = holder.getComponent(Player.getComponentType());
+                            Player player = PlayerRefUtil.fromPlayerRef(playerRef);
                             if (player == null) continue;
 
                             WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
@@ -348,9 +346,7 @@ public class MapPrivacyManager {
             for (PlayerRef playerRef : world.getPlayerRefs()) {
                 if (playerRef == null) continue;
 
-                Holder<EntityStore> holder = playerRef.getHolder();
-                if (holder == null) continue;
-                Player player = holder.getComponent(Player.getComponentType());
+                Player player = PlayerRefUtil.fromPlayerRef(playerRef);
                 if (player == null) continue;
 
                 UUID playerUuid = player.getUuid();

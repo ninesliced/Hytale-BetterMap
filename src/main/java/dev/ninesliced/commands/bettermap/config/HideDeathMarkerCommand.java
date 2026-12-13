@@ -8,7 +8,6 @@ import java.util.concurrent.CompletableFuture;
 import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 import org.checkerframework.checker.nullness.compatqual.NullableDecl;
 
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.protocol.packets.worldmap.UpdateWorldMap;
 import com.hypixel.hytale.server.core.Message;
@@ -25,6 +24,7 @@ import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.configs.PlayerConfig;
 import dev.ninesliced.managers.PlayerConfigManager;
 import dev.ninesliced.managers.PoiPrivacyManager;
+import dev.ninesliced.utils.PlayerRefUtil;
 import dev.ninesliced.utils.WorldMapHook;
 
 import java.util.logging.Logger;
@@ -91,9 +91,7 @@ public class HideDeathMarkerCommand extends AbstractCommand {
 
     private void removeDeathMarkersFromAllPlayers(World world) {
         for (PlayerRef playerRef : world.getPlayerRefs()) {
-            Holder<EntityStore> holder = playerRef.getHolder();
-            if (holder == null) continue;
-            Player player = holder.getComponent(Player.getComponentType());
+            Player player = PlayerRefUtil.fromPlayerRef(playerRef);
             if (player == null) continue;
 
             try {

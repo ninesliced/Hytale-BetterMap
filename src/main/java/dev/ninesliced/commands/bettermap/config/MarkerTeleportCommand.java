@@ -6,7 +6,6 @@ import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.AbstractCommand;
@@ -20,6 +19,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.managers.MapPrivacyManager;
+import dev.ninesliced.utils.PlayerRefUtil;
 import dev.ninesliced.utils.WorldMapHook;
 
 /**
@@ -103,9 +103,7 @@ public class MarkerTeleportCommand extends AbstractCommand {
             MapPrivacyManager.getInstance().updatePrivacyState();
 
             for (PlayerRef pr : world.getPlayerRefs()) {
-                Holder<EntityStore> h = pr.getHolder();
-                if (h == null) continue;
-                Player p = h.getComponent(Player.getComponentType());
+                Player p = PlayerRefUtil.fromPlayerRef(pr);
                 if (p != null) {
                     WorldMapHook.sendMapSettingsToPlayer(p);
                 }
