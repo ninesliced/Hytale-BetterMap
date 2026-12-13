@@ -9,6 +9,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import dev.ninesliced.configs.ModConfig;
+import dev.ninesliced.utils.PlayerRefUtil;
 import dev.ninesliced.utils.WorldMapHook;
 import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 import org.checkerframework.checker.nullness.compatqual.NullableDecl;
@@ -77,12 +78,9 @@ public class CaveFogOfWarCommand extends AbstractCommand {
             try {
                 world.execute(() -> {
                     for (PlayerRef pRef : world.getPlayerRefs()) {
-                        var pHolder = pRef.getHolder();
-                        if (pHolder != null) {
-                            Player p = pHolder.getComponent(Player.getComponentType());
-                            if (p != null) {
-                                WorldMapHook.forceFullMapRefresh(p);
-                            }
+                        Player p = PlayerRefUtil.fromPlayerRef(pRef);
+                        if (p != null) {
+                            WorldMapHook.forceFullMapRefresh(p);
                         }
                     }
                 });

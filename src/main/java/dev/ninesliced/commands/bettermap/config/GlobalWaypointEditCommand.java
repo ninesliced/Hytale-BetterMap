@@ -1,6 +1,5 @@
 package dev.ninesliced.commands.bettermap.config;
 
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.AbstractCommand;
@@ -11,6 +10,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import dev.ninesliced.configs.ModConfig;
+import dev.ninesliced.utils.PlayerRefUtil;
 import dev.ninesliced.utils.WorldMapHook;
 import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 import org.checkerframework.checker.nullness.compatqual.NullableDecl;
@@ -61,16 +61,16 @@ public class GlobalWaypointEditCommand extends AbstractCommand {
             if (universe != null) {
                 universe.getWorlds().values().forEach(w -> {
                     if (w == null) return;
-                    for (PlayerRef pr : w.getPlayerRefs()) {
-                        Holder<EntityStore> holder = pr.getHolder();
-                        if (holder == null) continue;
-                        Player p = holder.getComponent(Player.getComponentType());
-                        if (p != null) {
-                            WorldMapHook.sendMapSettingsToPlayer(p);
+                    w.execute(() -> {
+                        for (PlayerRef pr : w.getPlayerRefs()) {
+                            Player p = PlayerRefUtil.fromPlayerRef(pr);
+                            if (p != null) {
+                                WorldMapHook.sendMapSettingsToPlayer(p);
+                            }
                         }
-                    }
-                    WorldMapHook.clearMarkerCaches(w);
-                    WorldMapHook.refreshTrackers(w);
+                        WorldMapHook.clearMarkerCaches(w);
+                        WorldMapHook.refreshTrackers(w);
+                    });
                 });
             }
 
