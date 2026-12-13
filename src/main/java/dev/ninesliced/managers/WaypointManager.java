@@ -411,16 +411,6 @@ public class WaypointManager {
         if (resolvedY == null) {
             // Map providers must not block the world thread to load a distant marker's
             // column. Use the fallback for this refresh and save only a real height.
-            UUID ownerUuid = resolveOwnerUuid(player, entry.marker);
-            WorldHeightUtil.getSurfaceYAsync(world, entry.marker.getX(), entry.marker.getZ())
-                .thenAccept(surfaceY -> {
-                    if (surfaceY == null || getMarkerY(world, player, markerId) != null) return;
-                    if (entry.shared) {
-                        WaypointYPersistence.getInstance().setGlobalY(world.getName(), markerId, surfaceY);
-                    } else if (ownerUuid != null) {
-                        WaypointYPersistence.getInstance().setPersonalY(world.getName(), ownerUuid, markerId, surfaceY);
-                    }
-                });
             return fallback;
         }
 
