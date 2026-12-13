@@ -128,24 +128,12 @@ public class ExplorationPersistence {
                     LOGGER.info("Saving exploration data for world: " + world.getName());
                     world.getPlayerRefs().forEach(playerRef -> {
                         try {
-                            if (playerRef == null || playerRef.getHolder() == null) {
-                                LOGGER.fine("Skipping player save; player reference is invalid or holder is null.");
+                            if (playerRef == null) {
                                 return;
                             }
 
-                            Player player = playerRef.getHolder().getComponent(Player.getComponentType());
-                            if (player == null) {
-                                LOGGER.fine("Skipping player save; player component is unavailable.");
-                                return;
-                            }
-
-                            UUID uuid = player.getUuid();
-                            if (uuid == null) {
-                                LOGGER.warning("Skipping player save; UUID is null for: " + PlayerRefUtil.getUsername(player));
-                                return;
-                            }
-
-                            String playerName = PlayerRefUtil.getUsername(player);
+                            UUID uuid = playerRef.getUuid();
+                            String playerName = playerRef.getUsername();
                             String worldName = world.getName();
                             ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getPlayerData(playerName);
                             if (data == null) {
