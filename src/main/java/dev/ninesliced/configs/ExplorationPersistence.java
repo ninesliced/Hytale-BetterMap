@@ -11,6 +11,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.utils.ChunkUtil;
 import dev.ninesliced.utils.PlayerRefUtil;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import javax.annotation.Nonnull;
 import java.io.*;
@@ -152,7 +153,7 @@ public class ExplorationPersistence {
                                 return;
                             }
 
-                            Set<Long> chunks = new HashSet<>(data.getExploredChunks().getExploredChunks());
+                            Set<Long> chunks = data.getExploredChunks().getExploredChunks();
 
                             java.util.concurrent.ForkJoinPool.commonPool().execute(() ->
                                     save(playerName, uuid, worldName, chunks)
@@ -239,7 +240,7 @@ public class ExplorationPersistence {
      * @return A set of all explored chunk indices.
      */
     public Set<Long> loadAllChunks(@Nonnull String worldName) {
-        Set<Long> allChunks = new HashSet<>();
+        Set<Long> allChunks = new LongOpenHashSet();
         Path worldDir = storageDir.resolve(worldName);
 
         if (!Files.exists(worldDir)) {

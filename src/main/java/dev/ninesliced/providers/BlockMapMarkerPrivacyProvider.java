@@ -13,6 +13,7 @@ import com.hypixel.hytale.server.core.universe.world.worldmap.markers.MarkersCol
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.configs.PlayerConfig;
+import dev.ninesliced.exploration.ExploredChunksTracker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.listeners.ExplorationListener;
 import dev.ninesliced.managers.ExplorationManager;
@@ -90,7 +91,7 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
             }
 
             ExplorationTracker.PlayerExplorationData explorationData = null;
-            Set<Long> sharedExploredChunks = null;
+            ExploredChunksTracker sharedExploredChunks = null;
             if (hideUnexplored) {
                 if (globalConfig.isShareAllExploration()) {
                     sharedExploredChunks = ExplorationManager.getInstance().getAllExploredChunks(world.getName());
@@ -104,7 +105,7 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
             // that per-player state itself.
             final boolean filterUnexplored = hideUnexplored;
             final ExplorationTracker.PlayerExplorationData viewerExploration = explorationData;
-            final Set<Long> sharedExplored = sharedExploredChunks;
+            final ExploredChunksTracker sharedExplored = sharedExploredChunks;
             final PlayerWorldData perWorldData = viewer != null
                 ? viewer.getPlayerConfigData().getPerWorldData(world.getName())
                 : null;
@@ -181,13 +182,13 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
 
     private static boolean isExplored(int blockX, int blockZ,
                                       @Nullable ExplorationTracker.PlayerExplorationData explorationData,
-                                      @Nullable Set<Long> sharedExploredChunks) {
+                                      @Nullable ExploredChunksTracker sharedExploredChunks) {
         int chunkX = ChunkUtil.blockToChunkCoord(blockX);
         int chunkZ = ChunkUtil.blockToChunkCoord(blockZ);
         long chunkIndex = ChunkUtil.chunkCoordsToIndex(chunkX, chunkZ);
 
         if (sharedExploredChunks != null) {
-            return sharedExploredChunks.contains(chunkIndex);
+            return sharedExploredChunks.isChunkExplored(chunkIndex);
         }
 
         if (explorationData == null) {
