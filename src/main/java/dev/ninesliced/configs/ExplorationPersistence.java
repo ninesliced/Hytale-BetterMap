@@ -70,18 +70,9 @@ public class ExplorationPersistence {
             return;
         }
 
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-            int version = in.readInt();
-            if (version != DATA_VERSION) {
-                LOGGER.warning("Unknown data version for player " + PlayerRefUtil.getUsername(player) + ": " + version);
-            }
-
-            int count = in.readInt();
-            Set<Long> loadedChunks = new HashSet<>(count);
-
-            for (int i = 0; i < count; i++) {
-                loadedChunks.add(in.readLong());
-            }
+        try {
+            Set<Long> loadedChunks = ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
+            int count = loadedChunks.size();
 
             ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getOrCreatePlayerData(player);
             data.getExploredChunks().markChunksExplored(loadedChunks);
@@ -248,14 +239,8 @@ public class ExplorationPersistence {
 
         try (java.util.stream.Stream<Path> stream = Files.list(worldDir)) {
             stream.filter(path -> path.toString().endsWith(".bin")).forEach(file -> {
-                try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-                    int version = in.readInt();
-                    if (version == DATA_VERSION) {
-                        int count = in.readInt();
-                        for (int i = 0; i < count; i++) {
-                            allChunks.add(in.readLong());
-                        }
-                    }
+                try {
+                    allChunks.addAll(ChunkSetFile.read(file, DATA_VERSION, false, LOGGER));
                 } catch (IOException e) {
                     LOGGER.warning("Failed to load chunk data from " + file.getFileName() + ": " + e.getMessage());
                 }

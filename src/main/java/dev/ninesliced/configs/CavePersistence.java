@@ -68,21 +68,11 @@ public class CavePersistence {
             return;
         }
 
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-            int version = in.readInt();
-            
-            if (version != DATA_VERSION) {
-                LOGGER.warning("Incompatible cave data version for player " + PlayerRefUtil.getUsername(player) + ": " + version + " (expected " + DATA_VERSION + ")");
-                return;
-            }
-            
+        try {
+            Set<Long> loadedChunks = ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
             CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getOrCreateState(player);
-            
-            int chunkCount = in.readInt();
-            Set<Long> chunks = state.getExploredCaveChunks();
-            for (int i = 0; i < chunkCount; i++) {
-                chunks.add(in.readLong());
-            }
+            state.getExploredCaveChunks().addAll(loadedChunks);
+            int chunkCount = loadedChunks.size();
             LOGGER.info("Loaded " + chunkCount + " cave chunks for " + PlayerRefUtil.getUsername(player) + " in world " + worldName);
 
         } catch (IOException e) {
@@ -238,14 +228,8 @@ public class CavePersistence {
 
         try (java.util.stream.Stream<Path> stream = Files.list(worldDir)) {
             stream.filter(path -> path.getFileName().toString().startsWith(CAVE_FILE_PREFIX) && path.toString().endsWith(".bin")).forEach(file -> {
-                try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
-                    int version = in.readInt();
-                    if (version == DATA_VERSION) {
-                        int chunkCount = in.readInt();
-                        for (int i = 0; i < chunkCount; i++) {
-                            allChunks.add(in.readLong());
-                        }
-                    }
+                try {
+                    allChunks.addAll(ChunkSetFile.read(file, DATA_VERSION, false, LOGGER));
                 } catch (IOException e) {
                     LOGGER.warning("Failed to load cave data from " + file.getFileName() + ": " + e.getMessage());
                 }
