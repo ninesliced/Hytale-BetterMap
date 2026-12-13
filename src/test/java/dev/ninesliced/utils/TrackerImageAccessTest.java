@@ -11,6 +11,7 @@ import com.hypixel.hytale.math.iterator.CircleSpiralIterator;
 import com.hypixel.hytale.server.core.universe.world.WorldMapTracker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,6 +62,26 @@ class TrackerImageAccessTest {
         assertTrue(iterator.hasNext());
         assertEquals(0L, iterator.next());
         assertFalse(iterator.hasNext());
+    }
+
+    @Test
+    void chunksExploredWithoutMovingAreRankedByDistance() {
+        var data = new ExplorationTracker.PlayerExplorationData(null);
+        var explored = data.getExploredChunks();
+        explored.markChunksExplored(Set.of(ChunkUtil.chunkCoordsToIndex(20, 0), ChunkUtil.chunkCoordsToIndex(24, 0)));
+        var iterator = new WorldMapHook.RestrictedSpiralIterator(data, null);
+        iterator.init(0, 0, 0, 999);
+        assertEquals(List.of(mapChunk(10), mapChunk(12)), iterator.getTargetMapChunks());
+
+        explored.markChunkExplored(ChunkUtil.chunkCoordsToIndex(4, 0));
+        explored.markChunkExplored(ChunkUtil.chunkCoordsToIndex(16, 0));
+        iterator.init(1, 0, 0, 999);
+        assertEquals(List.of(mapChunk(2), mapChunk(8), mapChunk(10), mapChunk(12)), iterator.getTargetMapChunks());
+
+        explored.clear();
+        explored.markChunkExplored(ChunkUtil.chunkCoordsToIndex(40, 0));
+        iterator.init(1, 0, 0, 999);
+        assertEquals(List.of(mapChunk(20)), iterator.getTargetMapChunks());
     }
 
     @Test
@@ -130,5 +151,9 @@ class TrackerImageAccessTest {
 
     private static MapImage image() {
         return MapImageCompat.fromRawPixels(1, 1, new int[]{0x123456FF});
+    }
+
+    private static long mapChunk(int x) {
+        return com.hypixel.hytale.math.util.ChunkUtil.indexChunk(x, 0);
     }
 }

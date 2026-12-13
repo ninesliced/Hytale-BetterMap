@@ -121,7 +121,7 @@ public class ExplorationListener {
                 ExplorationManager.getInstance().loadPlayerData(player);
 
                 LOGGER.info("[DEBUG] Loaded exploration data for " + playerName +
-                           ", explored chunks: " + explorationData.getExploredChunks().getExploredChunks().size());
+                           ", explored chunks: " + explorationData.getExploredChunks().getExploredCount());
 
                 WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
                 WorldMapHook.hookPlayerMapTracker(player, tracker);
