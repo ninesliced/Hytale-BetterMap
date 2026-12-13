@@ -154,7 +154,7 @@ public class WarpPrivacyProvider implements WorldMapManager.MarkerProvider {
                 collector.add(marker);
             }
 
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in WarpPrivacyProvider.update: " + e.getMessage());
         }
     }

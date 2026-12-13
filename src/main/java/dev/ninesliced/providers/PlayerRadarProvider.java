@@ -135,7 +135,7 @@ public class PlayerRadarProvider implements WorldMapManager.MarkerProvider {
                     collector.addIgnoreViewDistance(marker);
                 } catch (Exception e) {}
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in PlayerRadarProvider.update: " + e.getMessage());
         }
     }

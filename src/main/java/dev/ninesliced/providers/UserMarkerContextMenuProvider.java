@@ -53,51 +53,55 @@ public class UserMarkerContextMenuProvider implements WorldMapManager.MarkerProv
     
     @Override
     public void update(@Nonnull World world, @Nonnull Player player, @Nonnull MarkersCollector collector) {
-        boolean allowWaypointTeleport = ModConfig.getInstance().isAllowWaypointTeleports();
-        boolean hasTeleportPermission = PermissionsUtil.canTeleport(player);
-        boolean showTeleport = allowWaypointTeleport || hasTeleportPermission;
-        boolean canEditAnyShared = PermissionsUtil.canEditSharedWaypointByPermission(player)
-            || ModConfig.getInstance().isAllowGlobalWaypointEditsForEveryone();
+        try {
+            boolean allowWaypointTeleport = ModConfig.getInstance().isAllowWaypointTeleports();
+            boolean hasTeleportPermission = PermissionsUtil.canTeleport(player);
+            boolean showTeleport = allowWaypointTeleport || hasTeleportPermission;
+            boolean canEditAnyShared = PermissionsUtil.canEditSharedWaypointByPermission(player)
+                || ModConfig.getInstance().isAllowGlobalWaypointEditsForEveryone();
 
-        UUID playerId = player.getUuid();
-        PlayerConfig playerConfig = playerId != null ? PlayerConfigManager.getInstance().getPlayerConfig(playerId) : null;
+            UUID playerId = player.getUuid();
+            PlayerConfig playerConfig = playerId != null ? PlayerConfigManager.getInstance().getPlayerConfig(playerId) : null;
 
-        boolean hidePersonalWaypoints = playerConfig != null && playerConfig.isHidePersonalWaypointsOnMap();
+            boolean hidePersonalWaypoints = playerConfig != null && playerConfig.isHidePersonalWaypointsOnMap();
 
-        boolean hideGlobalWaypoints = ModConfig.getInstance().isHideGlobalWaypointsOnMap();
-        if (playerConfig != null) {
-            if (playerConfig.isOverrideGlobalWaypointHide()) {
-                hideGlobalWaypoints = playerConfig.isHideGlobalWaypointsOnMap();
-            } else if (playerConfig.isHideGlobalWaypointsOnMap()) {
-                hideGlobalWaypoints = true;
-            }
-        }
-
-        if (playerId != null) {
-            Boolean previous = TELEPORT_MENU_STATE.put(playerId, showTeleport);
-            if (previous != null && previous != showTeleport) {
-                scheduleResyncAllMarkers(world, player);
+            boolean hideGlobalWaypoints = ModConfig.getInstance().isHideGlobalWaypointsOnMap();
+            if (playerConfig != null) {
+                if (playerConfig.isOverrideGlobalWaypointHide()) {
+                    hideGlobalWaypoints = playerConfig.isHideGlobalWaypointsOnMap();
+                } else if (playerConfig.isHideGlobalWaypointsOnMap()) {
+                    hideGlobalWaypoints = true;
+                }
             }
 
-            Boolean previousSharedEdit = SHARED_EDIT_MENU_STATE.put(playerId, canEditAnyShared);
-            if (previousSharedEdit != null && previousSharedEdit != canEditAnyShared) {
-                WorldMapHook.sendMapSettingsToPlayer(player);
-                scheduleResyncAllMarkers(world, player);
-            }
-        }
+            if (playerId != null) {
+                Boolean previous = TELEPORT_MENU_STATE.put(playerId, showTeleport);
+                if (previous != null && previous != showTeleport) {
+                    scheduleResyncAllMarkers(world, player);
+                }
 
-        if (!hidePersonalWaypoints) {
-            PlayerWorldData perWorldData = player.getPlayerConfigData().getPerWorldData(world.getName());
-            for (UserMapMarker marker : perWorldData.getUserMapMarkers()) {
-                collector.add(buildMarkerWithContextMenu(world, player, marker, showTeleport));
+                Boolean previousSharedEdit = SHARED_EDIT_MENU_STATE.put(playerId, canEditAnyShared);
+                if (previousSharedEdit != null && previousSharedEdit != canEditAnyShared) {
+                    WorldMapHook.sendMapSettingsToPlayer(player);
+                    scheduleResyncAllMarkers(world, player);
+                }
             }
-        }
-        
-        if (!hideGlobalWaypoints) {
-            WorldMarkersResource worldMarkersResource = world.getChunkStore().getStore().getResource(WorldMarkersResource.getResourceType());
-            for (UserMapMarker marker : worldMarkersResource.getUserMapMarkers()) {
-                collector.add(buildMarkerWithContextMenu(world, player, marker, showTeleport));
+
+            if (!hidePersonalWaypoints) {
+                PlayerWorldData perWorldData = player.getPlayerConfigData().getPerWorldData(world.getName());
+                for (UserMapMarker marker : perWorldData.getUserMapMarkers()) {
+                    collector.add(buildMarkerWithContextMenu(world, player, marker, showTeleport));
+                }
             }
+            
+            if (!hideGlobalWaypoints) {
+                WorldMarkersResource worldMarkersResource = world.getChunkStore().getStore().getResource(WorldMarkersResource.getResourceType());
+                for (UserMapMarker marker : worldMarkersResource.getUserMapMarkers()) {
+                    collector.add(buildMarkerWithContextMenu(world, player, marker, showTeleport));
+                }
+            }
+        } catch (Throwable e) {
+            LOGGER.warning("Error in UserMarkerContextMenuProvider.update: " + e.getMessage());
         }
     }
     

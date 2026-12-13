@@ -134,7 +134,7 @@ public class BlockMapMarkerPrivacyProvider implements WorldMapManager.MarkerProv
                 MarkerTeleportUtil.injectTeleportContextMenu(marker, viewer, PermissionsUtil.MarkerType.POI);
                 collector.add(marker);
             });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in BlockMapMarkerPrivacyProvider.update: " + e.getMessage());
         }
     }
