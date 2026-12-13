@@ -31,7 +31,6 @@ import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.exploration.ExplorationTicker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.managers.CaveModeManager;
-import dev.ninesliced.managers.ChunkStreamingManager;
 import dev.ninesliced.managers.ExplorationManager;
 import dev.ninesliced.managers.MapAnchorManager;
 import dev.ninesliced.managers.PlayerConfigManager;
@@ -355,8 +354,6 @@ public class ExplorationListener {
             UUID playerUUID = playerRef.getUuid();
 
             PlayerConfigManager.getInstance().unloadPlayerConfig(playerUUID);
-
-            ChunkStreamingManager.getInstance().removeState(playerName);
 
             LOGGER.info("[DEBUG] Player " + playerName + " disconnecting from server");
 
