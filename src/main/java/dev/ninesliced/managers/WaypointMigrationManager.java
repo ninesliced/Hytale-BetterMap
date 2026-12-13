@@ -16,7 +16,6 @@ import dev.ninesliced.utils.PlayerRefUtil;
 
 import javax.annotation.Nonnull;
 import java.io.IOException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -25,6 +24,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 import dev.ninesliced.utils.PlayerRefUtil;
 
@@ -39,8 +40,8 @@ public class WaypointMigrationManager {
     private static final String PERSONAL_ID_PREFIX = "user_personal_";
     private static final String SHARED_ID_PREFIX = "user_shared_";
     
-    private static final Set<String> processedFiles = new HashSet<>();
-    private static boolean globalMigrationDone = false;
+    private static final Set<String> processedFiles = ConcurrentHashMap.newKeySet();
+    private static final AtomicBoolean globalMigrationDone = new AtomicBoolean();
     
     private WaypointMigrationManager() {
     }
@@ -73,11 +74,10 @@ public class WaypointMigrationManager {
             return;
         }
         
-        if (!globalMigrationDone) {
+        if (globalMigrationDone.compareAndSet(false, true)) {
             for (Path dataDir : dataDirs) {
                 migrateGlobalWaypoints(world, dataDir);
             }
-            globalMigrationDone = true;
         }
         
         for (Path dataDir : dataDirs) {
@@ -219,14 +219,6 @@ public class WaypointMigrationManager {
             return;
         }
         
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(worldDir, playerUuid.toString() + "*.json")) {
-            for (Path file : stream) {
-                migratePersonalFile(player, world, file);
-            }
-        } catch (IOException e) {
-            LOGGER.warning("[Migration] Error scanning for personal waypoint files: " + e.getMessage());
-        }
-        
         Path pingsFile = worldDir.resolve(playerUuid.toString() + "-pings.json");
         if (Files.exists(pingsFile)) {
             migratePersonalFile(player, world, pingsFile);
@@ -250,7 +242,6 @@ public class WaypointMigrationManager {
             
             if (!root.has("Waypoints")) {
                 LOGGER.info("[Migration] No Waypoints array in " + file.getFileName());
-                deleteFile(file);
                 processedFiles.add(fileKey);
                 return;
             }
