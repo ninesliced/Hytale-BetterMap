@@ -25,7 +25,6 @@ import dev.ninesliced.exploration.ExplorationTicker;
 import dev.ninesliced.handlers.BetterMapPacketHandler;
 import dev.ninesliced.hstats.HStats;
 import dev.ninesliced.listeners.ExplorationListener;
-import dev.ninesliced.managers.ChunkStreamingManager;
 import dev.ninesliced.managers.ExplorationManager;
 import dev.ninesliced.managers.MapAnchorManager;
 import dev.ninesliced.managers.MapPrivacyManager;
@@ -211,7 +210,6 @@ public class BetterMap extends JavaPlugin {
         PlayerRadarManager.getInstance().cleanup();
         WorldBorderManager.getInstance().cleanup();
         MapAnchorManager.getInstance().cleanup();
-        ChunkStreamingManager.getInstance().cleanup();
 
         LOGGER.info("BetterMap plugin shutdown complete.");
         super.shutdown();

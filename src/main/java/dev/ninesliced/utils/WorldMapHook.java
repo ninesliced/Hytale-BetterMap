@@ -44,7 +44,6 @@ import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.configs.PlayerConfig;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.managers.CaveModeManager;
-import dev.ninesliced.managers.ChunkStreamingManager;
 import dev.ninesliced.managers.ExplorationManager;
 import dev.ninesliced.managers.MapExpansionManager;
 import dev.ninesliced.managers.PlayerConfigManager;
@@ -361,8 +360,6 @@ public class WorldMapHook {
                 ReflectionHelper.setFieldValueRecursive(tracker, "updateTimer", 999.0f);
             } catch (Exception ignored) {}
 
-            ChunkStreamingManager.getInstance().removeState(PlayerRefUtil.getUsername(player));
-
             LOGGER.info("Unhooked map tracker for player: " + PlayerRefUtil.getUsername(player) + " at map chunk (" + mapChunkX + ", " + mapChunkZ + ")");
         } catch (Exception e) {
             LOGGER.warning("Error unhooking tracker for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
@@ -422,9 +419,9 @@ public class WorldMapHook {
             WorldMapSettings settings = manager.getWorldMapSettings();
 
             ModConfig.MapQuality quality = ModConfig.getInstance().getActiveMapQuality();
-            ReflectionHelper.setFieldValueRecursive(settings, "imageScale", quality.scale);
-
-            manager.clearImages();
+            if (applyImageScale(settings, quality.scale)) {
+                manager.clearImages();
+            }
 
             WorldBorderManager.getInstance().hookWorldMapManager(world);
 
@@ -432,6 +429,14 @@ public class WorldMapHook {
         } catch (Exception e) {
             LOGGER.warning("Failed to hook WorldMap resolution: " + e.getMessage());
         }
+    }
+
+    static boolean applyImageScale(@Nonnull WorldMapSettings settings, float scale) {
+        if (settings.getImageScale() == scale) {
+            return false;
+        }
+        ReflectionHelper.setFieldValueRecursive(settings, "imageScale", scale);
+        return true;
     }
 
     /**
@@ -573,9 +578,7 @@ public class WorldMapHook {
 
             if (hasMoved) {
                 forceTrackerUpdate(player, tracker, x, z);
-                int mapChunkX = playerChunkX >> 1;
-                int mapChunkZ = playerChunkZ >> 1;
-                manageLoadedChunks(player, tracker, mapChunkX, mapChunkZ);
+                manageLoadedChunks(player, tracker);
             }
         } catch (Exception e) {
             LOGGER.warning("[DEBUG] Exception in updateExplorationState: " + e.getMessage());
@@ -1063,12 +1066,7 @@ public class WorldMapHook {
             if (transform != null) {
                 var pos = transform.getPosition();
                 forceTrackerUpdate(player, tracker, pos.x, pos.z);
-
-                int playerChunkX = ChunkUtil.blockToChunkCoord(pos.x);
-                int playerChunkZ = ChunkUtil.blockToChunkCoord(pos.z);
-                int mapChunkX = playerChunkX >> 1;
-                int mapChunkZ = playerChunkZ >> 1;
-                manageLoadedChunks(player, tracker, mapChunkX, mapChunkZ);
+                manageLoadedChunks(player, tracker);
             }
 
             ReflectionHelper.setFieldValueRecursive(tracker, "updateTimer", 0.0f);
@@ -1080,7 +1078,7 @@ public class WorldMapHook {
         }
     }
 
-    private static void manageLoadedChunks(@Nonnull Player player, @Nonnull WorldMapTracker tracker, int cx, int cz) {
+    private static void manageLoadedChunks(@Nonnull Player player, @Nonnull WorldMapTracker tracker) {
         try {
             Object loadedObj = TrackerImageAccess.loaded(tracker);
             if (!(loadedObj instanceof Set))
@@ -1095,23 +1093,6 @@ public class WorldMapHook {
 
             List<Long> targetChunks = ((RestrictedSpiralIterator) spiralIterator).getTargetMapChunks();
             Set<Long> targetSet = new HashSet<>(targetChunks);
-            
-            String playerName = PlayerRefUtil.getUsername(player);
-            ChunkStreamingManager streamingManager = ChunkStreamingManager.getInstance();
-
-            ChunkStreamingManager.ChunkDelta delta = streamingManager.computeDelta(
-                playerName, targetSet, cx, cz
-            );
-
-            if (!delta.toLoad.isEmpty()) {
-                streamingManager.queueChunksForLoading(playerName, delta.toLoad, cx, cz);
-            }
-            
-            if (!delta.toUnload.isEmpty()) {
-                streamingManager.queueChunksForUnloading(playerName, delta.toUnload);
-            }
-
-            streamingManager.processLoadQueue(player);
 
             List<Long> toUnload = new ArrayList<>();
             runWithTrackerWriteLock(tracker, () -> {
@@ -1131,8 +1112,6 @@ public class WorldMapHook {
                 int mz = com.hypixel.hytale.math.util.ChunkUtil.zOfChunkIndex(idx);
                 unloadPackets.add(new MapChunk(mx, mz, null));
             }
-
-            streamingManager.markChunksUnloaded(playerName, toUnload);
 
             UpdateWorldMap packet = new UpdateWorldMap(
                     unloadPackets.toArray(new MapChunk[0]),
@@ -1382,7 +1361,6 @@ public class WorldMapHook {
                     cleanupCaveModeOnDrain(player, world, tracker);
                     restoreVanillaMapTracker(player, tracker);
                     ExplorationTracker.getInstance().removePlayerData(PlayerRefUtil.getUsername(player));
-                    ChunkStreamingManager.getInstance().removeState(PlayerRefUtil.getUsername(player));
                     continue;
                 }
 

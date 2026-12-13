@@ -62,6 +62,16 @@ class HytaleApiCompatibilityTest {
         assertEquals(40, markers.getMaxSharedMarkersPerPlayer());
     }
 
+    @Test
+    void reapplyingTheSameImageScaleKeepsTheImageCache() {
+        var settings = new WorldMapSettings();
+        assertTrue(WorldMapHook.applyImageScale(settings, 0.25f));
+        assertEquals(0.25f, settings.getImageScale());
+        assertFalse(WorldMapHook.applyImageScale(settings, 0.25f));
+        assertTrue(WorldMapHook.applyImageScale(settings, 0.5f));
+        assertEquals(0.5f, settings.getImageScale());
+    }
+
     private static void field(Class<?> owner, String name, Class<?> type) throws Exception {
         var field = owner.getDeclaredField(name);
         assertTrue(field.trySetAccessible(), owner.getSimpleName() + "." + name);
