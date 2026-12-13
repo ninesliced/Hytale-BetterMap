@@ -172,7 +172,7 @@ public class PoiPlayerMarkerProvider implements WorldMapManager.MarkerProvider {
                     collector.add(convertToMapMarker(world, viewer, marker));
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in PoiPlayerMarkerProvider.update: " + e.getMessage());
         }
     }

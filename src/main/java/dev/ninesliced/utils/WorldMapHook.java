@@ -1,8 +1,6 @@
 package dev.ninesliced.utils;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -1426,54 +1424,7 @@ public class WorldMapHook {
     }
 
     private static void clearMarkerCaches(@Nonnull WorldMapTracker tracker) {
-        Object markerTracker = findMarkerTracker(tracker);
-        if (markerTracker == null) {
-            return;
-        }
-
-        clearCollections(markerTracker);
-    }
-
-    private static Object findMarkerTracker(@Nonnull WorldMapTracker tracker) {
-        Class<?> current = tracker.getClass();
-        while (current != null) {
-            for (Field field : current.getDeclaredFields()) {
-                try {
-                    field.setAccessible(true);
-                    Class<?> type = field.getType();
-                    String typeName = type.getName();
-                    if ("MapMarkerTracker".equals(type.getSimpleName())
-                        || typeName.endsWith(".MapMarkerTracker")) {
-                        Object value = field.get(tracker);
-                        if (value != null) {
-                            return value;
-                        }
-                    }
-                } catch (IllegalAccessException ignored) {
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private static void clearCollections(@Nonnull Object target) {
-        Class<?> current = target.getClass();
-        while (current != null) {
-            for (Field field : current.getDeclaredFields()) {
-                try {
-                    field.setAccessible(true);
-                    Object value = field.get(target);
-                    if (value instanceof Map<?, ?> map) {
-                        map.clear();
-                    } else if (value instanceof Collection<?> collection) {
-                        collection.clear();
-                    }
-                } catch (IllegalAccessException ignored) {
-                }
-            }
-            current = current.getSuperclass();
-        }
+        tracker.getSentMarkers().clear();
     }
 
     /**

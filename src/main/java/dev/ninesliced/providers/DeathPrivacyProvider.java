@@ -104,7 +104,7 @@ public class DeathPrivacyProvider implements WorldMapManager.MarkerProvider {
                 MarkerTeleportUtil.injectTeleportContextMenu(marker, player, PermissionsUtil.MarkerType.DEATH);
                 collector.add(marker);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in DeathPrivacyProvider.update: " + e.getMessage());
         }
     }

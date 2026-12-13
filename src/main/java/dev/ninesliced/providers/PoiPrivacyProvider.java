@@ -126,7 +126,7 @@ public class PoiPrivacyProvider implements WorldMapManager.MarkerProvider {
                 MarkerTeleportUtil.injectTeleportContextMenu(markerCopy, viewer, MarkerType.POI);
                 collector.add(markerCopy);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in PoiPrivacyProvider.update: " + e.getMessage());
         }
     }

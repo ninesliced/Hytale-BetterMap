@@ -119,7 +119,7 @@ public class SpawnPrivacyProvider implements WorldMapManager.MarkerProvider {
             );
             MarkerTeleportUtil.injectTeleportContextMenu(marker, player, PermissionsUtil.MarkerType.SPAWN);
             collector.add(marker);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             LOGGER.warning("Error in SpawnPrivacyProvider.update: " + e.getMessage());
         }
     }
