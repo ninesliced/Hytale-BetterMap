@@ -20,7 +20,6 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import dev.ninesliced.utils.PlayerRefUtil;
 
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.math.iterator.CircleSpiralIterator;
 import com.hypixel.hytale.math.util.MathUtil;
@@ -1361,9 +1360,7 @@ public class WorldMapHook {
         boolean isTracked = ModConfig.getInstance().isTrackedWorld(world.getName());
 
         for (PlayerRef playerRef : world.getPlayerRefs()) {
-            Holder<EntityStore> holder = playerRef.getHolder();
-            if (holder == null) continue;
-            Player player = holder.getComponent(Player.getComponentType());
+            Player player = PlayerRefUtil.fromPlayerRef(playerRef);
             if (player == null) continue;
 
             try {
@@ -1384,6 +1381,8 @@ public class WorldMapHook {
                     ExplorationTracker.getInstance().removePlayerData(PlayerRefUtil.getUsername(player));
                     ChunkStreamingManager.getInstance().removeState(PlayerRefUtil.getUsername(player));
                     continue;
+                } else if (!isTracked) {
+                    continue;
                 }
 
                 Ref<EntityStore> ref = playerRef.getReference();
@@ -1402,15 +1401,21 @@ public class WorldMapHook {
         }
     }
 
+    private static void sendMarkerRemovals(@Nonnull WorldMapTracker tracker) {
+        String[] sent = tracker.getSentMarkers().keySet().toArray(String[]::new);
+        if (sent.length == 0) return;
+        tracker.getPlayerRef().getPacketHandler().writeNoCache(new UpdateWorldMap(null, null, sent));
+    }
+
     public static void clearMarkerCaches(@Nonnull World world) {
         for (PlayerRef playerRef : world.getPlayerRefs()) {
-            Holder<EntityStore> holder = playerRef.getHolder();
-            if (holder == null) continue;
-            Player player = holder.getComponent(Player.getComponentType());
+            Player player = PlayerRefUtil.fromPlayerRef(playerRef);
             if (player == null) continue;
 
             try {
-                clearMarkerCaches(PlayerRefUtil.resolve(player).getWorldMapTracker());
+                WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
+                sendMarkerRemovals(tracker);
+                clearMarkerCaches(tracker);
             } catch (Exception e) {
                 LOGGER.fine("Failed to clear marker cache for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
             }
@@ -1419,7 +1424,9 @@ public class WorldMapHook {
 
     public static void clearPlayerMarkerCache(@Nonnull Player player) {
         try {
-            clearMarkerCaches(PlayerRefUtil.resolve(player).getWorldMapTracker());
+            WorldMapTracker tracker = PlayerRefUtil.resolve(player).getWorldMapTracker();
+            sendMarkerRemovals(tracker);
+            clearMarkerCaches(tracker);
         } catch (Exception e) {
             LOGGER.fine("Failed to clear marker cache for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
         }

@@ -1,18 +1,17 @@
 package dev.ninesliced.commands.bettermap;
 
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.command.system.AbstractCommand;
 import com.hypixel.hytale.server.core.command.system.CommandContext;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
-import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.managers.MapPrivacyManager;
 import dev.ninesliced.managers.WarpPrivacyManager;
 import dev.ninesliced.managers.PoiPrivacyManager;
 import dev.ninesliced.utils.WorldMapHook;
+import dev.ninesliced.utils.PlayerRefUtil;
 import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 import org.checkerframework.checker.nullness.compatqual.NullableDecl;
 
@@ -55,9 +54,7 @@ public class ReloadCommand extends AbstractCommand {
             universe.getWorlds().values().forEach(world -> world.execute(() -> {
                 WorldMapHook.updateWorldMapConfigs(world);
                 for (PlayerRef pr : world.getPlayerRefs()) {
-                    Holder<EntityStore> h = pr.getHolder();
-                    if (h == null) continue;
-                    Player p = h.getComponent(Player.getComponentType());
+                    Player p = PlayerRefUtil.fromPlayerRef(pr);
                     if (p != null) WorldMapHook.sendMapSettingsToPlayer(p);
                 }
                 WorldMapHook.refreshTrackers(world);

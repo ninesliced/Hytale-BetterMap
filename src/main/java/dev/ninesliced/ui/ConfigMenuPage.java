@@ -1297,15 +1297,16 @@ public class ConfigMenuPage extends InteractiveCustomUIPage<ConfigMenuPage.Confi
                         if (universe != null) {
                             universe.getWorlds().values().forEach(world -> {
                                 if (world == null) return;
-                                for (PlayerRef pRef : world.getPlayerRefs()) {
-                                    Ref<EntityStore> pStoreRef = pRef.getReference();
-                                    if (pStoreRef == null || !pStoreRef.isValid()) continue;
-                                    Player p = pStoreRef.getStore().getComponent(pStoreRef, Player.getComponentType());
-                                    if (p == null) continue;
-                                    WorldMapHook.sendMapSettingsToPlayer(p);
-                                }
-                                WorldMapHook.clearMarkerCaches(world);
-                                WorldMapHook.refreshTrackers(world);
+                                world.execute(() -> {
+                                    for (PlayerRef pRef : world.getPlayerRefs()) {
+                                        Player p = PlayerRefUtil.fromPlayerRef(pRef);
+                                        if (p != null) {
+                                            WorldMapHook.sendMapSettingsToPlayer(p);
+                                        }
+                                    }
+                                    WorldMapHook.clearMarkerCaches(world);
+                                    WorldMapHook.refreshTrackers(world);
+                                });
                             });
                         }
                     }
@@ -1526,14 +1527,11 @@ public class ConfigMenuPage extends InteractiveCustomUIPage<ConfigMenuPage.Confi
                         World layerWorld = player.getWorld();
                         if (layerWorld != null) {
                             for (PlayerRef pRef : layerWorld.getPlayerRefs()) {
-                                var pHolder = pRef.getHolder();
-                                if (pHolder != null) {
-                                    Player p = pHolder.getComponent(Player.getComponentType());
-                                    if (p != null) {
-                                        CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(p);
-                                        if (state != null) {
-                                            state.setLayerSize(finalLayerSize);
-                                        }
+                                Player p = PlayerRefUtil.fromPlayerRef(pRef);
+                                if (p != null) {
+                                    CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(p);
+                                    if (state != null) {
+                                        state.setLayerSize(finalLayerSize);
                                     }
                                 }
                             }
@@ -1549,14 +1547,11 @@ public class ConfigMenuPage extends InteractiveCustomUIPage<ConfigMenuPage.Confi
                         World threshWorld = player.getWorld();
                         if (threshWorld != null) {
                             for (PlayerRef pRef : threshWorld.getPlayerRefs()) {
-                                var pHolder = pRef.getHolder();
-                                if (pHolder != null) {
-                                    Player p = pHolder.getComponent(Player.getComponentType());
-                                    if (p != null) {
-                                        CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(p);
-                                        if (state != null) {
-                                            state.setUndergroundThreshold(finalThreshold);
-                                        }
+                                Player p = PlayerRefUtil.fromPlayerRef(pRef);
+                                if (p != null) {
+                                    CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(p);
+                                    if (state != null) {
+                                        state.setUndergroundThreshold(finalThreshold);
                                     }
                                 }
                             }

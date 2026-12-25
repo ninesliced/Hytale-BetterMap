@@ -28,7 +28,6 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.protocol.Transform;
 import com.hypixel.hytale.protocol.packets.worldmap.ContextMenuItem;
-import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.protocol.Color;
 import com.hypixel.hytale.protocol.packets.worldmap.MapMarker;
 import com.hypixel.hytale.protocol.packets.worldmap.UpdateWorldMap;
@@ -341,9 +340,7 @@ public class WaypointManager {
     private static void forceRemoveAndResyncMarkerForAllClients(@Nonnull World world, @Nonnull String markerId) {
         try {
             for (PlayerRef worldPlayer : world.getPlayerRefs()) {
-                Holder<EntityStore> holder = worldPlayer.getHolder();
-                if (holder == null) continue;
-                Player player = holder.getComponent(Player.getComponentType());
+                Player player = PlayerRefUtil.fromPlayerRef(worldPlayer);
                 if (player == null) continue;
                 forceRemoveAndResyncMarker(player, markerId);
             }
