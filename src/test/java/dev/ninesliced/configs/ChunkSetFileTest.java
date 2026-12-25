@@ -30,12 +30,12 @@ class ChunkSetFileTest {
     }
 
     @Test
-    void truncatedFileKeepsReadableChunksAndIsMovedAside() throws IOException {
+    void truncatedFileIsReplacedByReadableChunksAndKeptAsCopy() throws IOException {
         Path file = write(1, 3, 10L, 20L);
         byte[] original = Files.readAllBytes(file);
 
         assertEquals(Set.of(10L, 20L), ChunkSetFile.read(file, 1, true, LOGGER));
-        assertFalse(Files.exists(file));
+        assertEquals(Set.of(10L, 20L), ChunkSetFile.read(file, 1, true, LOGGER));
         List<Path> corrupt = corruptFiles();
         assertEquals(1, corrupt.size());
         assertArrayEquals(original, Files.readAllBytes(corrupt.get(0)));

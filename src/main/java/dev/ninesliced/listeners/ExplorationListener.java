@@ -199,6 +199,7 @@ public class ExplorationListener {
                 ExplorationTracker.getInstance().removePlayerData(playerName);
 
                 cleanupCaveModeStateByName(playerName);
+                ExplorationManager.getInstance().allowSaves(playerRef.getUuid());
 
                 LOGGER.info("[DEBUG] Successfully handled DrainPlayerFromWorldEvent for " + playerName);
             } else {
@@ -389,6 +390,7 @@ public class ExplorationListener {
             }
 
             cleanupCaveModeStateByName(playerName);
+            ExplorationManager.getInstance().allowSaves(playerUUID);
 
             MapAnchorManager.getInstance().removePlayer(playerName);
 

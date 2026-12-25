@@ -3,8 +3,11 @@ package dev.ninesliced.configs;
 import javax.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.logging.Logger;
@@ -16,9 +19,16 @@ final class ChunkSetFile {
     private ChunkSetFile() {
     }
 
+    /**
+     * Reads a chunk set. A damaged file is kept as a .corrupt copy and replaced by its readable chunks.
+     *
+     * @throws IOException If the file could not be read, or is damaged and could not be set aside.
+     *                     The original file is still in place then and must not be overwritten.
+     */
     @Nonnull
     static Set<Long> read(@Nonnull Path file, int expectedVersion, boolean moveCorruptAside, @Nonnull Logger logger) throws IOException {
-        ByteBuffer buffer = ByteBuffer.wrap(Files.readAllBytes(file));
+        byte[] original = Files.readAllBytes(file);
+        ByteBuffer buffer = ByteBuffer.wrap(original);
         if (buffer.remaining() < HEADER_BYTES) {
             reportCorrupt(file, "file is too short", moveCorruptAside, logger);
             return new HashSet<>();
@@ -42,23 +52,62 @@ final class ChunkSetFile {
         }
 
         if (count != available || !exactLength) {
-            reportCorrupt(file, "header count " + count + " does not match " + available + " stored chunks", moveCorruptAside, logger);
+            String reason = "header count " + count + " does not match " + available + " stored chunks";
+            if (moveCorruptAside && !chunks.isEmpty()) {
+                replaceCorrupt(file, reason, original, expectedVersion, chunks, logger);
+            } else {
+                reportCorrupt(file, reason, moveCorruptAside, logger);
+            }
         }
         return chunks;
     }
 
-    private static void reportCorrupt(@Nonnull Path file, @Nonnull String reason, boolean moveAside, @Nonnull Logger logger) {
+    private static void reportCorrupt(@Nonnull Path file, @Nonnull String reason, boolean moveAside, @Nonnull Logger logger) throws IOException {
         if (!moveAside) {
             logger.warning("Corrupt exploration file " + file + ": " + reason);
             return;
         }
 
-        Path target = file.resolveSibling(file.getFileName() + "." + System.currentTimeMillis() + ".corrupt");
+        Path target = corruptPath(file);
         try {
             Files.move(file, target);
-            logger.severe("Corrupt exploration file " + file + " (" + reason + "), moved to " + target.getFileName());
         } catch (IOException e) {
-            logger.severe("Corrupt exploration file " + file + " (" + reason + "), could not move it aside: " + e.getMessage());
+            throw new IOException("corrupt file (" + reason + ") could not be moved aside: " + e, e);
         }
+        logger.severe("Corrupt exploration file " + file + " (" + reason + "), moved to " + target.getFileName());
+    }
+
+    private static void replaceCorrupt(Path file, String reason, byte[] original, int version, Set<Long> chunks, Logger logger) throws IOException {
+        ByteBuffer recovered = ByteBuffer.allocate(HEADER_BYTES + chunks.size() * Long.BYTES);
+        recovered.putInt(version).putInt(chunks.size());
+        for (long chunk : chunks) {
+            recovered.putLong(chunk);
+        }
+
+        Path target = corruptPath(file);
+        Path tempFile = file.resolveSibling(file.getFileName() + ".recovered.tmp");
+        try {
+            // The damaged file stays in place until both the recovered chunks and its copy are on disk.
+            Files.write(tempFile, recovered.array(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
+            try {
+                Files.write(target, original, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
+            } catch (IOException e) {
+                Files.deleteIfExists(target);
+                throw e;
+            }
+            try {
+                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            Files.deleteIfExists(tempFile);
+            throw new IOException("corrupt file (" + reason + ") could not be replaced: " + e, e);
+        }
+        logger.severe("Corrupt exploration file " + file + " (" + reason + "), kept as " + target.getFileName() + " and recovered " + chunks.size() + " chunks");
+    }
+
+    private static Path corruptPath(Path file) {
+        return file.resolveSibling(file.getFileName() + "." + System.currentTimeMillis() + ".corrupt");
     }
 }

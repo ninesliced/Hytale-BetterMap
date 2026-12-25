@@ -7,6 +7,7 @@ import dev.ninesliced.managers.CaveModeManager;
 import dev.ninesliced.utils.PlayerRefUtil;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.io.*;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -16,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import dev.ninesliced.utils.PlayerRefUtil;
 
@@ -31,13 +33,18 @@ public class CavePersistence {
     private static final String CAVE_FILE_PREFIX = "cave-";
 
     private final Path storageDir;
+    /** Files that could not be loaded. Saving would replace them with incomplete data. */
+    private final Set<Path> unloadedFiles = ConcurrentHashMap.newKeySet();
 
     /**
      * Initializes the cave persistence manager, setting up the storage directory.
      */
     public CavePersistence() {
-        Path serverRoot = Paths.get(".").toAbsolutePath().normalize();
-        this.storageDir = serverRoot.resolve("mods").resolve("BetterMap").resolve("Data");
+        this(Paths.get(".").toAbsolutePath().normalize().resolve("mods").resolve("BetterMap").resolve("Data"));
+    }
+
+    CavePersistence(@Nonnull Path storageDir) {
+        this.storageDir = storageDir;
 
         LOGGER.info("Cave exploration storage directory: " + this.storageDir.toString());
         try {
@@ -60,24 +67,45 @@ public class CavePersistence {
         if (playerUUID == null)
             return;
 
-        Path worldDir = storageDir.resolve(worldName);
-        Path file = worldDir.resolve(CAVE_FILE_PREFIX + playerUUID + ".bin");
-
-        if (!Files.exists(file)) {
-            LOGGER.fine("No cave data file found for " + PlayerRefUtil.getUsername(player) + " in " + worldName);
-            return;
-        }
-
         try {
-            Set<Long> loadedChunks = ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
+            Set<Long> loadedChunks = readChunks(playerUUID, worldName);
+            if (loadedChunks == null) {
+                LOGGER.fine("No cave data file found for " + PlayerRefUtil.getUsername(player) + " in " + worldName);
+                return;
+            }
             CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getOrCreateState(player);
             state.getExploredCaveChunks().addAll(loadedChunks);
             int chunkCount = loadedChunks.size();
             LOGGER.info("Loaded " + chunkCount + " cave chunks for " + PlayerRefUtil.getUsername(player) + " in world " + worldName);
 
         } catch (IOException e) {
-            LOGGER.severe("Failed to load cave exploration data for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
+            LOGGER.severe("Failed to load cave exploration data for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage() + ". Saving is disabled until the file can be loaded.");
         }
+    }
+
+    /**
+     * Reads the saved chunks of a player. Saves are refused until this succeeds.
+     *
+     * @return The saved chunks, or null if nothing was saved yet.
+     */
+    @Nullable
+    Set<Long> readChunks(@Nonnull UUID playerUUID, @Nonnull String worldName) throws IOException {
+        Path file = storageDir.resolve(worldName).resolve(CAVE_FILE_PREFIX + playerUUID + ".bin");
+        unloadedFiles.add(file);
+        Set<Long> chunks = Files.notExists(file) ? null : ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
+        unloadedFiles.remove(file);
+        return chunks;
+    }
+
+    private boolean isSaveRefused(@Nonnull UUID playerUUID, @Nonnull String worldName) {
+        return unloadedFiles.contains(storageDir.resolve(worldName).resolve(CAVE_FILE_PREFIX + playerUUID + ".bin"));
+    }
+
+    /**
+     * Accepts saves for a player again, because the incomplete data in memory was discarded.
+     */
+    public void allowSaves(@Nonnull UUID playerUUID) {
+        unloadedFiles.removeIf(file -> file.endsWith(CAVE_FILE_PREFIX + playerUUID + ".bin"));
     }
 
     /**
@@ -112,8 +140,12 @@ public class CavePersistence {
                             UUID uuid = player.getUuid();
                             String worldName = world.getName();
 
+                            if (uuid == null || isSaveRefused(uuid, worldName)) {
+                                return;
+                            }
+
                             CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(player);
-                            if (state != null && uuid != null) {
+                            if (state != null) {
                                 Set<Long> chunks = new HashSet<>(state.getExploredCaveChunks());
                                 
                                 if (!chunks.isEmpty()) {
@@ -176,6 +208,10 @@ public class CavePersistence {
             }
         } catch (IOException e) {
             LOGGER.severe("Failed to create world cave directory: " + e.getMessage());
+            return;
+        }
+
+        if (isSaveRefused(playerUUID, worldName)) {
             return;
         }
 
@@ -279,6 +315,7 @@ public class CavePersistence {
             LOGGER.warning("Failed listing cave storage directory " + storageDir + ": " + e.getMessage());
         }
 
+        unloadedFiles.clear();
         LOGGER.info("Deleted " + deleted + " persisted cave exploration file(s)");
         return deleted;
     }
@@ -316,6 +353,7 @@ public class CavePersistence {
             LOGGER.warning("Failed listing cave storage directory " + storageDir + ": " + e.getMessage());
         }
 
+        allowSaves(playerUUID);
         return deleted;
     }
 

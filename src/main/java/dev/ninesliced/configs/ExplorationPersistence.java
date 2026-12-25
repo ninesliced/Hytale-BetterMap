@@ -13,6 +13,7 @@ import dev.ninesliced.utils.ChunkUtil;
 import dev.ninesliced.utils.PlayerRefUtil;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.io.*;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -22,6 +23,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import dev.ninesliced.utils.PlayerRefUtil;
 
@@ -34,13 +36,18 @@ public class ExplorationPersistence {
     private static final int DATA_VERSION = 1;
 
     private final Path storageDir;
+    /** Files that could not be loaded. Saving would replace them with incomplete data. */
+    private final Set<Path> unloadedFiles = ConcurrentHashMap.newKeySet();
 
     /**
      * Initializes the persistence manager, setting up the storage directory.
      */
     public ExplorationPersistence() {
-        Path serverRoot = Paths.get(".").toAbsolutePath().normalize();
-        this.storageDir = serverRoot.resolve("mods").resolve("BetterMap").resolve("Data");
+        this(Paths.get(".").toAbsolutePath().normalize().resolve("mods").resolve("BetterMap").resolve("Data"));
+    }
+
+    ExplorationPersistence(@Nonnull Path storageDir) {
+        this.storageDir = storageDir;
 
         LOGGER.info("Exploration storage root directory: " + this.storageDir.toString());
         try {
@@ -63,15 +70,11 @@ public class ExplorationPersistence {
         if (playerUUID == null)
             return;
 
-        Path worldDir = storageDir.resolve(worldName);
-        Path file = worldDir.resolve(playerUUID + ".bin");
-
-        if (!Files.exists(file)) {
-            return;
-        }
-
         try {
-            Set<Long> loadedChunks = ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
+            Set<Long> loadedChunks = readChunks(playerUUID, worldName);
+            if (loadedChunks == null) {
+                return;
+            }
             int count = loadedChunks.size();
 
             ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getOrCreatePlayerData(player);
@@ -87,8 +90,33 @@ public class ExplorationPersistence {
             LOGGER.info("Loaded " + count + " explored chunks for " + PlayerRefUtil.getUsername(player) + " in world " + worldName);
 
         } catch (IOException e) {
-            LOGGER.severe("Failed to load exploration data for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage());
+            LOGGER.severe("Failed to load exploration data for " + PlayerRefUtil.getUsername(player) + ": " + e.getMessage() + ". Saving is disabled until the file can be loaded.");
         }
+    }
+
+    /**
+     * Reads the saved chunks of a player. Saves are refused until this succeeds.
+     *
+     * @return The saved chunks, or null if nothing was saved yet.
+     */
+    @Nullable
+    Set<Long> readChunks(@Nonnull UUID playerUUID, @Nonnull String worldName) throws IOException {
+        Path file = storageDir.resolve(worldName).resolve(playerUUID + ".bin");
+        unloadedFiles.add(file);
+        Set<Long> chunks = Files.notExists(file) ? null : ChunkSetFile.read(file, DATA_VERSION, true, LOGGER);
+        unloadedFiles.remove(file);
+        return chunks;
+    }
+
+    private boolean isSaveRefused(@Nonnull UUID playerUUID, @Nonnull String worldName) {
+        return unloadedFiles.contains(storageDir.resolve(worldName).resolve(playerUUID + ".bin"));
+    }
+
+    /**
+     * Accepts saves for a player again, because the incomplete data in memory was discarded.
+     */
+    public void allowSaves(@Nonnull UUID playerUUID) {
+        unloadedFiles.removeIf(file -> file.endsWith(playerUUID + ".bin"));
     }
 
     /**
@@ -138,6 +166,10 @@ public class ExplorationPersistence {
 
                             String playerName = PlayerRefUtil.getUsername(player);
                             String worldName = world.getName();
+                            if (isSaveRefused(uuid, worldName)) {
+                                return;
+                            }
+
                             ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getPlayerData(playerName);
                             if (data == null) {
                                 return;
@@ -188,6 +220,10 @@ public class ExplorationPersistence {
             }
         } catch (IOException e) {
             LOGGER.severe("Failed to create world exploration directory: " + e.getMessage());
+            return;
+        }
+
+        if (isSaveRefused(playerUUID, worldName)) {
             return;
         }
 
@@ -291,6 +327,7 @@ public class ExplorationPersistence {
             LOGGER.warning("Failed listing exploration storage directory " + storageDir + ": " + e.getMessage());
         }
 
+        unloadedFiles.clear();
         LOGGER.info("Deleted " + deleted + " persisted map exploration file(s)");
         return deleted;
     }
@@ -328,6 +365,7 @@ public class ExplorationPersistence {
             LOGGER.warning("Failed listing exploration storage directory " + storageDir + ": " + e.getMessage());
         }
 
+        allowSaves(playerUUID);
         return deleted;
     }
 
