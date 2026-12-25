@@ -14,11 +14,9 @@ import dev.ninesliced.utils.PlayerRefUtil;
 
 import javax.annotation.Nonnull;
 import java.io.*;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -34,13 +32,17 @@ public class ExplorationPersistence {
     private static final int DATA_VERSION = 1;
 
     private final Path storageDir;
+    private final SaveOrder saveOrder = new SaveOrder();
 
     /**
      * Initializes the persistence manager, setting up the storage directory.
      */
     public ExplorationPersistence() {
-        Path serverRoot = Paths.get(".").toAbsolutePath().normalize();
-        this.storageDir = serverRoot.resolve("mods").resolve("BetterMap").resolve("Data");
+        this(Paths.get(".").toAbsolutePath().normalize().resolve("mods").resolve("BetterMap").resolve("Data"));
+    }
+
+    ExplorationPersistence(@Nonnull Path storageDir) {
+        this.storageDir = storageDir;
 
         LOGGER.info("Exploration storage root directory: " + this.storageDir.toString());
         try {
@@ -128,34 +130,23 @@ public class ExplorationPersistence {
                     LOGGER.info("Saving exploration data for world: " + world.getName());
                     world.getPlayerRefs().forEach(playerRef -> {
                         try {
-                            if (playerRef == null || playerRef.getHolder() == null) {
-                                LOGGER.fine("Skipping player save; player reference is invalid or holder is null.");
+                            if (playerRef == null) {
                                 return;
                             }
 
-                            Player player = playerRef.getHolder().getComponent(Player.getComponentType());
-                            if (player == null) {
-                                LOGGER.fine("Skipping player save; player component is unavailable.");
-                                return;
-                            }
-
-                            UUID uuid = player.getUuid();
-                            if (uuid == null) {
-                                LOGGER.warning("Skipping player save; UUID is null for: " + PlayerRefUtil.getUsername(player));
-                                return;
-                            }
-
-                            String playerName = PlayerRefUtil.getUsername(player);
+                            UUID uuid = playerRef.getUuid();
+                            String playerName = playerRef.getUsername();
                             String worldName = world.getName();
                             ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getPlayerData(playerName);
-                            if (data == null) {
+                            if (data == null || !worldName.equals(data.getWorldName())) {
                                 return;
                             }
 
+                            SaveOrder.Ticket ticket = beginSave(uuid, worldName);
                             Set<Long> chunks = new HashSet<>(data.getExploredChunks().getExploredChunks());
 
                             java.util.concurrent.ForkJoinPool.commonPool().execute(() ->
-                                    save(playerName, uuid, worldName, chunks)
+                                    save(playerName, uuid, worldName, chunks, ticket)
                             );
                         } catch (Exception e) {
                             LOGGER.warning("Failed to queue exploration save for a player in world " + world.getName() + ": " + e.getMessage());
@@ -186,10 +177,29 @@ public class ExplorationPersistence {
             return;
         }
 
-        save(playerName, playerUUID, worldName, data.getExploredChunks().getExploredChunks());
+        SaveOrder.Ticket ticket = beginSave(playerUUID, worldName);
+        save(playerName, playerUUID, worldName, data.getExploredChunks().getExploredChunks(), ticket);
+    }
+
+    /**
+     * Starts a save. Must be called before the chunks to save are copied.
+     */
+    @Nonnull
+    SaveOrder.Ticket beginSave(@Nonnull UUID playerUUID, @Nonnull String worldName) {
+        return saveOrder.begin(storageDir.resolve(worldName).resolve(playerUUID + ".bin"));
     }
 
     public void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks) {
+        save(playerName, playerUUID, worldName, chunks, beginSave(playerUUID, worldName));
+    }
+
+    void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
+        try (ticket) {
+            write(playerName, playerUUID, worldName, chunks, ticket);
+        }
+    }
+
+    private void write(String playerName, UUID playerUUID, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
         Path worldDir = storageDir.resolve(worldName);
         try {
             if (!Files.exists(worldDir)) {
@@ -200,8 +210,7 @@ public class ExplorationPersistence {
             return;
         }
 
-        Path file = worldDir.resolve(playerUUID.toString() + ".bin");
-        Path tempFile = worldDir.resolve(playerUUID.toString() + ".bin.tmp");
+        Path tempFile = ticket.tempFile();
         LOGGER.info("[DEBUG] Saving " + chunks.size() + " chunks for " + playerName + " in world " + worldName);
 
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tempFile)))) {
@@ -218,16 +227,10 @@ public class ExplorationPersistence {
         }
 
         try {
-            Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            try {
-                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ex) {
-                LOGGER.severe("Failed to finalize exploration data for " + playerName + ": " + ex.getMessage());
-                try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
-            }
+            ticket.publish();
         } catch (IOException e) {
             LOGGER.severe("Failed to finalize exploration data for " + playerName + ": " + e.getMessage());
+        } finally {
             try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
         }
     }
@@ -274,6 +277,7 @@ public class ExplorationPersistence {
      * @return Number of deleted files.
      */
     public int clearAllData() {
+        saveOrder.discardPending(file -> true);
         if (!Files.exists(storageDir)) {
             return 0;
         }
@@ -317,6 +321,7 @@ public class ExplorationPersistence {
      * @return Number of deleted files.
      */
     public int clearPlayerData(@Nonnull UUID playerUUID) {
+        saveOrder.discardPending(file -> file.endsWith(playerUUID + ".bin"));
         if (!Files.exists(storageDir)) {
             return 0;
         }

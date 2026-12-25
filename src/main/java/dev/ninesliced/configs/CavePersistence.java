@@ -8,11 +8,9 @@ import dev.ninesliced.utils.PlayerRefUtil;
 
 import javax.annotation.Nonnull;
 import java.io.*;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -31,13 +29,17 @@ public class CavePersistence {
     private static final String CAVE_FILE_PREFIX = "cave-";
 
     private final Path storageDir;
+    private final SaveOrder saveOrder = new SaveOrder();
 
     /**
      * Initializes the cave persistence manager, setting up the storage directory.
      */
     public CavePersistence() {
-        Path serverRoot = Paths.get(".").toAbsolutePath().normalize();
-        this.storageDir = serverRoot.resolve("mods").resolve("BetterMap").resolve("Data");
+        this(Paths.get(".").toAbsolutePath().normalize().resolve("mods").resolve("BetterMap").resolve("Data"));
+    }
+
+    CavePersistence(@Nonnull Path storageDir) {
+        this.storageDir = storageDir;
 
         LOGGER.info("Cave exploration storage directory: " + this.storageDir.toString());
         try {
@@ -124,12 +126,15 @@ public class CavePersistence {
 
                             CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(player);
                             if (state != null && uuid != null) {
+                                SaveOrder.Ticket ticket = beginSave(uuid, worldName);
                                 Set<Long> chunks = new HashSet<>(state.getExploredCaveChunks());
                                 
                                 if (!chunks.isEmpty()) {
                                     java.util.concurrent.ForkJoinPool.commonPool().execute(() -> 
-                                        save(playerName, uuid, worldName, chunks)
+                                        save(playerName, uuid, worldName, chunks, ticket)
                                     );
+                                } else {
+                                    ticket.close();
                                 }
                             }
                         }
@@ -159,11 +164,16 @@ public class CavePersistence {
             return;
         }
 
-        Set<Long> chunks = new HashSet<>(state.getExploredCaveChunks());
-        
-        if (!chunks.isEmpty()) {
-            save(playerName, playerUUID, worldName, chunks);
-        }
+        SaveOrder.Ticket ticket = beginSave(playerUUID, worldName);
+        save(playerName, playerUUID, worldName, new HashSet<>(state.getExploredCaveChunks()), ticket);
+    }
+
+    /**
+     * Starts a save. Must be called before the chunks to save are copied.
+     */
+    @Nonnull
+    SaveOrder.Ticket beginSave(@Nonnull UUID playerUUID, @Nonnull String worldName) {
+        return saveOrder.begin(storageDir.resolve(worldName).resolve(CAVE_FILE_PREFIX + playerUUID + ".bin"));
     }
 
     /**
@@ -175,6 +185,16 @@ public class CavePersistence {
      * @param chunks     Set of explored chunk indices.
      */
     public void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks) {
+        save(playerName, playerUUID, worldName, chunks, beginSave(playerUUID, worldName));
+    }
+
+    void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
+        try (ticket) {
+            write(playerName, playerUUID, worldName, chunks, ticket);
+        }
+    }
+
+    private void write(String playerName, UUID playerUUID, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
         if (chunks.isEmpty()) {
             return;
         }
@@ -189,8 +209,7 @@ public class CavePersistence {
             return;
         }
 
-        Path file = worldDir.resolve(CAVE_FILE_PREFIX + playerUUID.toString() + ".bin");
-        Path tempFile = worldDir.resolve(CAVE_FILE_PREFIX + playerUUID.toString() + ".bin.tmp");
+        Path tempFile = ticket.tempFile();
 
         LOGGER.info("[CAVE SAVE] Saving " + chunks.size() + " cave chunks for " + playerName + " in " + worldName);
 
@@ -208,16 +227,10 @@ public class CavePersistence {
         }
 
         try {
-            Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            try {
-                Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ex) {
-                LOGGER.severe("Failed to finalize cave exploration data for " + playerName + ": " + ex.getMessage());
-                try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
-            }
+            ticket.publish();
         } catch (IOException e) {
             LOGGER.severe("Failed to finalize cave exploration data for " + playerName + ": " + e.getMessage());
+        } finally {
             try { Files.deleteIfExists(tempFile); } catch (IOException ignored) {}
         }
     }
@@ -263,6 +276,7 @@ public class CavePersistence {
      * @return Number of deleted files.
      */
     public int clearAllData() {
+        saveOrder.discardPending(file -> true);
         if (!Files.exists(storageDir)) {
             return 0;
         }
@@ -306,6 +320,7 @@ public class CavePersistence {
      * @return Number of deleted files.
      */
     public int clearPlayerData(@Nonnull UUID playerUUID) {
+        saveOrder.discardPending(file -> file.endsWith(CAVE_FILE_PREFIX + playerUUID + ".bin"));
         if (!Files.exists(storageDir)) {
             return 0;
         }

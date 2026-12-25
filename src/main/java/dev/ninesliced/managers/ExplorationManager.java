@@ -340,11 +340,6 @@ public class ExplorationManager {
      * @return Number of persisted map files deleted.
      */
     public int resetMapExplorationForPlayer(@Nonnull UUID playerUUID) {
-        int deletedFiles = 0;
-        if (persistenceEnabled && persistence != null) {
-            deletedFiles = persistence.clearPlayerData(playerUUID);
-        }
-
         Universe universe = Universe.get();
         if (universe != null) {
             PlayerRef playerRef = universe.getPlayer(playerUUID);
@@ -357,6 +352,11 @@ public class ExplorationManager {
                     data.resetLastChunkPosition();
                 }
             }
+        }
+
+        int deletedFiles = 0;
+        if (persistenceEnabled && persistence != null) {
+            deletedFiles = persistence.clearPlayerData(playerUUID);
         }
 
         cachedAllExploredChunks.clear();
@@ -372,17 +372,17 @@ public class ExplorationManager {
      * @return Number of persisted cave files deleted.
      */
     public int resetCaveExplorationForPlayer(@Nonnull UUID playerUUID) {
-        int deletedFiles = 0;
-        if (persistenceEnabled && cavePersistence != null) {
-            deletedFiles = cavePersistence.clearPlayerData(playerUUID);
-        }
-
         Universe universe = Universe.get();
         if (universe != null) {
             PlayerRef playerRef = universe.getPlayer(playerUUID);
             if (playerRef != null) {
                 CaveModeManager.getInstance().clearCaveExploration(playerRef.getUsername());
             }
+        }
+
+        int deletedFiles = 0;
+        if (persistenceEnabled && cavePersistence != null) {
+            deletedFiles = cavePersistence.clearPlayerData(playerUUID);
         }
 
         return deletedFiles;
