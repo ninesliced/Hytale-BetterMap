@@ -1099,7 +1099,13 @@ public class WorldMapHook {
             if (!(spiralIterator instanceof RestrictedSpiralIterator))
                 return;
 
-            List<Long> targetChunks = ((RestrictedSpiralIterator) spiralIterator).getTargetMapChunks();
+            RestrictedSpiralIterator restrictedIterator = (RestrictedSpiralIterator) spiralIterator;
+            List<Long> targetChunks = restrictedIterator.getTargetMapChunks();
+            if (targetChunks.isEmpty()) {
+                // The next map scan computes the target. Count the next update as a move so it unloads against it.
+                restrictedIterator.data.resetLastChunkPosition();
+                return;
+            }
             Set<Long> targetSet = new HashSet<>(targetChunks);
             
             String playerName = PlayerRefUtil.getUsername(player);
