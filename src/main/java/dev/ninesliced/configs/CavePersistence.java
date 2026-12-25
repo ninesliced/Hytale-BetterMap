@@ -131,7 +131,7 @@ public class CavePersistence {
                                 
                                 if (!chunks.isEmpty()) {
                                     java.util.concurrent.ForkJoinPool.commonPool().execute(() -> 
-                                        save(playerName, worldName, chunks, ticket)
+                                        save(playerName, uuid, worldName, chunks, ticket)
                                     );
                                 } else {
                                     ticket.close();
@@ -165,7 +165,7 @@ public class CavePersistence {
         }
 
         SaveOrder.Ticket ticket = beginSave(playerUUID, worldName);
-        save(playerName, worldName, new HashSet<>(state.getExploredCaveChunks()), ticket);
+        save(playerName, playerUUID, worldName, new HashSet<>(state.getExploredCaveChunks()), ticket);
     }
 
     /**
@@ -180,17 +180,21 @@ public class CavePersistence {
      * Saves cave exploration data with provided chunk data.
      *
      * @param playerName The player name.
+     * @param playerUUID The player UUID.
      * @param worldName  The world name.
      * @param chunks     Set of explored chunk indices.
-     * @param ticket     The ticket taken before the chunks were copied.
      */
-    void save(String playerName, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
+    public void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks) {
+        save(playerName, playerUUID, worldName, chunks, beginSave(playerUUID, worldName));
+    }
+
+    void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
         try (ticket) {
-            write(playerName, worldName, chunks, ticket);
+            write(playerName, playerUUID, worldName, chunks, ticket);
         }
     }
 
-    private void write(String playerName, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
+    private void write(String playerName, UUID playerUUID, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
         if (chunks.isEmpty()) {
             return;
         }

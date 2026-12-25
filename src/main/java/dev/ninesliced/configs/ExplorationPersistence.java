@@ -146,7 +146,7 @@ public class ExplorationPersistence {
                             Set<Long> chunks = new HashSet<>(data.getExploredChunks().getExploredChunks());
 
                             java.util.concurrent.ForkJoinPool.commonPool().execute(() ->
-                                    save(playerName, worldName, chunks, ticket)
+                                    save(playerName, uuid, worldName, chunks, ticket)
                             );
                         } catch (Exception e) {
                             LOGGER.warning("Failed to queue exploration save for a player in world " + world.getName() + ": " + e.getMessage());
@@ -178,7 +178,7 @@ public class ExplorationPersistence {
         }
 
         SaveOrder.Ticket ticket = beginSave(playerUUID, worldName);
-        save(playerName, worldName, data.getExploredChunks().getExploredChunks(), ticket);
+        save(playerName, playerUUID, worldName, data.getExploredChunks().getExploredChunks(), ticket);
     }
 
     /**
@@ -189,13 +189,17 @@ public class ExplorationPersistence {
         return saveOrder.begin(storageDir.resolve(worldName).resolve(playerUUID + ".bin"));
     }
 
-    void save(String playerName, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
+    public void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks) {
+        save(playerName, playerUUID, worldName, chunks, beginSave(playerUUID, worldName));
+    }
+
+    void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks, @Nonnull SaveOrder.Ticket ticket) {
         try (ticket) {
-            write(playerName, worldName, chunks, ticket);
+            write(playerName, playerUUID, worldName, chunks, ticket);
         }
     }
 
-    private void write(String playerName, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
+    private void write(String playerName, UUID playerUUID, String worldName, Set<Long> chunks, SaveOrder.Ticket ticket) {
         Path worldDir = storageDir.resolve(worldName);
         try {
             if (!Files.exists(worldDir)) {

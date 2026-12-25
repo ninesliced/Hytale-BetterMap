@@ -58,26 +58,26 @@ class SaveOrderTest {
     @Test
     void queuedSnapshotIsDroppedAfterNewerSave() throws Exception {
         SaveOrder.Ticket queued = persistence.beginSave(player, WORLD);
-        persistence.save("player", WORLD, NEWER, persistence.beginSave(player, WORLD));
-        persistence.save("player", WORLD, OLDER, queued);
+        persistence.save("player", player, WORLD, NEWER);
+        persistence.save("player", player, WORLD, OLDER, queued);
 
         assertOnlySaved(NEWER);
     }
 
     @Test
     void queuedSnapshotDoesNotRecreateFileAfterReset() throws Exception {
-        persistence.save("player", WORLD, OLDER, persistence.beginSave(player, WORLD));
+        persistence.save("player", player, WORLD, OLDER);
         SaveOrder.Ticket queued = persistence.beginSave(player, WORLD);
         assertEquals(1, persistence.clearPlayerData(player));
-        persistence.save("player", WORLD, OLDER, queued);
+        persistence.save("player", player, WORLD, OLDER, queued);
         assertEquals(List.of(), files());
 
         queued = persistence.beginSave(player, WORLD);
         persistence.clearAllData();
-        persistence.save("player", WORLD, OLDER, queued);
+        persistence.save("player", player, WORLD, OLDER, queued);
         assertEquals(List.of(), files());
 
-        persistence.save("player", WORLD, NEWER, persistence.beginSave(player, WORLD));
+        persistence.save("player", player, WORLD, NEWER);
         assertOnlySaved(NEWER);
     }
 
@@ -85,7 +85,7 @@ class SaveOrderTest {
     void resettingOnePlayerKeepsQueuedSnapshotOfAnother() throws Exception {
         SaveOrder.Ticket queued = persistence.beginSave(player, WORLD);
         persistence.clearPlayerData(UUID.randomUUID());
-        persistence.save("player", WORLD, OLDER, queued);
+        persistence.save("player", player, WORLD, OLDER, queued);
 
         assertOnlySaved(OLDER);
     }
@@ -94,13 +94,13 @@ class SaveOrderTest {
     void queuedCaveSnapshotIsDroppedAfterNewerSaveAndAfterReset() throws Exception {
         CavePersistence caves = new CavePersistence(dir);
         SaveOrder.Ticket queued = caves.beginSave(player, WORLD);
-        caves.save("player", WORLD, NEWER, caves.beginSave(player, WORLD));
-        caves.save("player", WORLD, OLDER, queued);
+        caves.save("player", player, WORLD, NEWER);
+        caves.save("player", player, WORLD, OLDER, queued);
         assertEquals(NEWER, caves.loadAllChunks(WORLD));
 
         queued = caves.beginSave(player, WORLD);
         assertEquals(1, caves.clearPlayerData(player));
-        caves.save("player", WORLD, OLDER, queued);
+        caves.save("player", player, WORLD, OLDER, queued);
         assertEquals(List.of(), files());
     }
 
@@ -122,11 +122,11 @@ class SaveOrderTest {
         CountDownLatch halfWritten = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         CompletableFuture<Void> outerSave = CompletableFuture.runAsync(() ->
-                persistence.save("player", WORLD, new PausingSet(outerChunks, halfWritten, resume), outer),
+                persistence.save("player", player, WORLD, new PausingSet(outerChunks, halfWritten, resume), outer),
                 task -> new Thread(task).start());
         try {
             halfWritten.await();
-            persistence.save("player", WORLD, innerChunks, inner);
+            persistence.save("player", player, WORLD, innerChunks, inner);
         } finally {
             resume.countDown();
         }
