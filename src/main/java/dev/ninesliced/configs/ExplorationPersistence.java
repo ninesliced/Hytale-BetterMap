@@ -204,6 +204,11 @@ public class ExplorationPersistence {
             return;
         }
 
+        // Checked before taking the data: saves are only allowed again once incomplete data was discarded.
+        if (isSaveRefused(playerUUID, worldName)) {
+            return;
+        }
+
         ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getPlayerData(playerName);
         if (data == null) {
             return;

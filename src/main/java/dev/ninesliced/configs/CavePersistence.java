@@ -176,6 +176,11 @@ public class CavePersistence {
             return;
         }
 
+        // Checked before taking the data: saves are only allowed again once incomplete data was discarded.
+        if (isSaveRefused(playerUUID, worldName)) {
+            return;
+        }
+
         CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getStateByName(playerName);
         if (state == null) {
             return;
