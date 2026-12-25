@@ -1381,6 +1381,8 @@ public class WorldMapHook {
                     ExplorationTracker.getInstance().removePlayerData(PlayerRefUtil.getUsername(player));
                     ChunkStreamingManager.getInstance().removeState(PlayerRefUtil.getUsername(player));
                     continue;
+                } else if (!isTracked) {
+                    continue;
                 }
 
                 Ref<EntityStore> ref = playerRef.getReference();
