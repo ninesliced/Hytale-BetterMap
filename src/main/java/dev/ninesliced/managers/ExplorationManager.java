@@ -259,12 +259,13 @@ public class ExplorationManager {
             runtimeResetCount++;
         }
 
-        worldExploredChunks.clear();
-
         int deletedFiles = 0;
         if (persistenceEnabled && persistence != null) {
             deletedFiles = persistence.clearAllData();
         }
+
+        // Last, so a union that a map tick loads while the files are deleted is dropped too.
+        worldExploredChunks.clear();
 
         LOGGER.info("Reset map exploration for " + runtimeResetCount + " tracked player state(s); deleted " + deletedFiles + " persisted file(s)");
         return deletedFiles;
