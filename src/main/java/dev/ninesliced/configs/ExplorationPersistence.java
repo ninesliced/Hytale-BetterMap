@@ -35,9 +35,9 @@ public class ExplorationPersistence {
     private static final Logger LOGGER = Logger.getLogger(ExplorationPersistence.class.getName());
     private static final int DATA_VERSION = 1;
 
-    private final Path storageDir;
     /** Files that could not be loaded. Saving would replace them with incomplete data. */
     private final Set<Path> unloadedFiles = ConcurrentHashMap.newKeySet();
+    private final Path storageDir;
 
     /**
      * Initializes the persistence manager, setting up the storage directory.
@@ -214,16 +214,16 @@ public class ExplorationPersistence {
 
     public void save(String playerName, UUID playerUUID, @Nonnull String worldName, Set<Long> chunks) {
         Path worldDir = storageDir.resolve(worldName);
+        if (isSaveRefused(playerUUID, worldName)) {
+            return;
+        }
+
         try {
             if (!Files.exists(worldDir)) {
                 Files.createDirectories(worldDir);
             }
         } catch (IOException e) {
             LOGGER.severe("Failed to create world exploration directory: " + e.getMessage());
-            return;
-        }
-
-        if (isSaveRefused(playerUUID, worldName)) {
             return;
         }
 

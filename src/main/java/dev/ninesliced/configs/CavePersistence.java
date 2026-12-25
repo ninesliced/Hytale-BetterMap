@@ -32,9 +32,9 @@ public class CavePersistence {
     private static final int DATA_VERSION = 2;
     private static final String CAVE_FILE_PREFIX = "cave-";
 
-    private final Path storageDir;
     /** Files that could not be loaded. Saving would replace them with incomplete data. */
     private final Set<Path> unloadedFiles = ConcurrentHashMap.newKeySet();
+    private final Path storageDir;
 
     /**
      * Initializes the cave persistence manager, setting up the storage directory.
@@ -140,12 +140,12 @@ public class CavePersistence {
                             UUID uuid = player.getUuid();
                             String worldName = world.getName();
 
-                            if (uuid == null || isSaveRefused(uuid, worldName)) {
+                            if (uuid != null && isSaveRefused(uuid, worldName)) {
                                 return;
                             }
 
                             CaveModeManager.DynamicCaveModeState state = CaveModeManager.getInstance().getState(player);
-                            if (state != null) {
+                            if (state != null && uuid != null) {
                                 Set<Long> chunks = new HashSet<>(state.getExploredCaveChunks());
                                 
                                 if (!chunks.isEmpty()) {
@@ -202,16 +202,16 @@ public class CavePersistence {
         }
 
         Path worldDir = storageDir.resolve(worldName);
+        if (isSaveRefused(playerUUID, worldName)) {
+            return;
+        }
+
         try {
             if (!Files.exists(worldDir)) {
                 Files.createDirectories(worldDir);
             }
         } catch (IOException e) {
             LOGGER.severe("Failed to create world cave directory: " + e.getMessage());
-            return;
-        }
-
-        if (isSaveRefused(playerUUID, worldName)) {
             return;
         }
 
