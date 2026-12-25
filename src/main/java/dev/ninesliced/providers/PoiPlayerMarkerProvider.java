@@ -14,6 +14,7 @@ import com.hypixel.hytale.server.core.universe.world.worldmap.markers.user.UserM
 import com.hypixel.hytale.server.core.util.PositionUtil;
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.configs.PlayerConfig;
+import dev.ninesliced.exploration.ExploredChunksTracker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.listeners.ExplorationListener;
 import dev.ninesliced.managers.ExplorationManager;
@@ -135,7 +136,7 @@ public class PoiPlayerMarkerProvider implements WorldMapManager.MarkerProvider {
             }
 
             ExplorationTracker.PlayerExplorationData explorationData = null;
-            Set<Long> sharedExploredChunks = null;
+            ExploredChunksTracker sharedExploredChunks = null;
             if (hideUnexplored) {
                 if (globalConfig.isShareAllExploration()) {
                     sharedExploredChunks = ExplorationManager.getInstance().getAllExploredChunks(world.getName());
@@ -229,13 +230,13 @@ public class PoiPlayerMarkerProvider implements WorldMapManager.MarkerProvider {
 
     private static boolean isMarkerExplored(UserMapMarker marker,
                                             @Nullable ExplorationTracker.PlayerExplorationData explorationData,
-                                            @Nullable Set<Long> sharedExploredChunks) {
+                                            @Nullable ExploredChunksTracker sharedExploredChunks) {
         int chunkX = ChunkUtil.blockToChunkCoord((int) marker.getX());
         int chunkZ = ChunkUtil.blockToChunkCoord((int) marker.getZ());
         long chunkIndex = ChunkUtil.chunkCoordsToIndex(chunkX, chunkZ);
 
         if (sharedExploredChunks != null) {
-            return sharedExploredChunks.contains(chunkIndex);
+            return sharedExploredChunks.isChunkExplored(chunkIndex);
         }
 
         if (explorationData == null) {

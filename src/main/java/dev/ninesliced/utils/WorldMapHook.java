@@ -42,6 +42,7 @@ import dev.ninesliced.utils.PlayerRefUtil;
 
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.configs.PlayerConfig;
+import dev.ninesliced.exploration.ExploredChunksTracker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.managers.CaveModeManager;
 import dev.ninesliced.managers.ChunkStreamingManager;
@@ -50,6 +51,11 @@ import dev.ninesliced.managers.MapExpansionManager;
 import dev.ninesliced.managers.PlayerConfigManager;
 import dev.ninesliced.managers.WorldBorderManager;
 import dev.ninesliced.providers.CaveModeImageBuilder;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongIterators;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import dev.ninesliced.utils.PlayerRefUtil;
 
 /**
@@ -1093,7 +1099,13 @@ public class WorldMapHook {
             if (!(spiralIterator instanceof RestrictedSpiralIterator))
                 return;
 
-            List<Long> targetChunks = ((RestrictedSpiralIterator) spiralIterator).getTargetMapChunks();
+            RestrictedSpiralIterator restrictedIterator = (RestrictedSpiralIterator) spiralIterator;
+            List<Long> targetChunks = restrictedIterator.getTargetMapChunks();
+            if (targetChunks.isEmpty()) {
+                // The next map scan computes the target. Count the next update as a move so it unloads against it.
+                restrictedIterator.data.resetLastChunkPosition();
+                return;
+            }
             Set<Long> targetSet = new HashSet<>(targetChunks);
             
             String playerName = PlayerRefUtil.getUsername(player);
@@ -1165,15 +1177,7 @@ public class WorldMapHook {
 
     private static void forceTrackerUpdate(@Nonnull Player player, @Nonnull WorldMapTracker tracker, double x, double z) {
         try {
-            runWithTrackerWriteLock(tracker, () -> {
-                Object spiralIterator = ReflectionHelper.getFieldValueRecursive(tracker, "spiralIterator");
-                if (spiralIterator instanceof RestrictedSpiralIterator restrictedIterator) {
-                    int chunkX = (int) Math.floor(x) >> 5;
-                    int chunkZ = (int) Math.floor(z) >> 5;
-                    restrictedIterator.init(chunkX, chunkZ, 0, 999);
-                }
-                TrackerImageAccess.restartScan(tracker);
-            });
+            runWithTrackerWriteLock(tracker, () -> TrackerImageAccess.restartScan(tracker));
         } catch (Exception e) {
             LOGGER.warning("[DEBUG] Failed to force tracker update: " + e.getMessage());
         }
@@ -1483,8 +1487,8 @@ public class WorldMapHook {
     public static class RestrictedSpiralIterator extends CircleSpiralIterator {
         private final ExplorationTracker.PlayerExplorationData data;
         private final WorldMapTracker tracker;
-        private volatile Iterator<Long> currentIterator;
-        private volatile List<Long> targetMapChunks = new ArrayList<>();
+        private volatile LongIterator currentIterator;
+        private volatile LongArrayList targetMapChunks = new LongArrayList();
         private volatile int currentGoalRadius;
         private volatile boolean stopped = false;
         private volatile boolean initialized = false;
@@ -1496,22 +1500,13 @@ public class WorldMapHook {
         private int pendingReloadCleanupTimer = 0;
         private final Object lock = new Object();
 
-        private volatile List<Long> cachedRankedChunks = null;
-        private volatile int cachedCenterX = Integer.MIN_VALUE;
-        private volatile int cachedCenterZ = Integer.MIN_VALUE;
-        private volatile long cachedExploredVersion = -1;
-        private volatile Set<Long> cachedBoundaryChunks = null;
-        
-        private volatile Set<Long> cachedMapChunks = null;
-        private volatile long cachedMapChunksVersion = -1;
-
-        /**
-         * Caches the world-chunk -> map-chunk conversion of the shared exploration set.
-         * ExplorationManager returns the same Set instance until exploration changes, so
-         * identity comparison detects staleness without iterating the (potentially huge) set.
-         */
-        private volatile Set<Long> cachedSharedSource = null;
-        private volatile Set<Long> cachedSharedMapChunks = null;
+        private final LongArrayList rankedChunks = new LongArrayList();
+        private ExploredChunksTracker rankedSource = null;
+        private int rankedGeneration = -1;
+        private int cachedCenterX = Integer.MIN_VALUE;
+        private int cachedCenterZ = Integer.MIN_VALUE;
+        private int cachedMaxChunks = -1;
+        private LongOpenHashSet cachedBoundaryChunks = null;
 
         private static final int RESORT_DISTANCE_THRESHOLD = 4;
         private static final int PENDING_RELOAD_CLEANUP_INTERVAL = 20;
@@ -1521,7 +1516,7 @@ public class WorldMapHook {
             super.init(0, 0, 0, 1);
             this.data = data;
             this.tracker = tracker;
-            this.currentIterator = Collections.emptyIterator();
+            this.currentIterator = LongIterators.EMPTY_ITERATOR;
             this.initialized = true;
         }
 
@@ -1535,7 +1530,7 @@ public class WorldMapHook {
             synchronized (lock) {
                 this.caveModeActive = active;
                 if (active) {
-                    this.currentIterator = Collections.emptyIterator();
+                    this.currentIterator = LongIterators.EMPTY_ITERATOR;
                 }
             }
         }
@@ -1552,16 +1547,12 @@ public class WorldMapHook {
         public void stop() {
             synchronized (lock) {
                 this.stopped = true;
-                this.currentIterator = Collections.emptyIterator();
-                this.cachedRankedChunks = null;
+                this.currentIterator = LongIterators.EMPTY_ITERATOR;
+                this.rankedChunks.clear();
+                this.rankedSource = null;
                 this.cachedCenterX = Integer.MIN_VALUE;
                 this.cachedCenterZ = Integer.MIN_VALUE;
-                this.cachedExploredVersion = -1;
                 this.cachedBoundaryChunks = null;
-                this.cachedMapChunks = null;
-                this.cachedMapChunksVersion = -1;
-                this.cachedSharedSource = null;
-                this.cachedSharedMapChunks = null;
                 try {
                     super.init(0, 0, 0, 1);
                 } catch (Exception ignored) {}
@@ -1576,8 +1567,9 @@ public class WorldMapHook {
             synchronized (lock) {
                 this.stopped = false;
                 this.initialized = true;
-                this.currentIterator = Collections.emptyIterator();
-                this.targetMapChunks = new ArrayList<>();
+                this.currentIterator = LongIterators.EMPTY_ITERATOR;
+                this.targetMapChunks = new LongArrayList();
+                this.cachedBoundaryChunks = null;
                 this.currentGoalRadius = 0;
                 this.currentRadius = 0;
                 this.cleanupTimer = 0;
@@ -1590,48 +1582,22 @@ public class WorldMapHook {
          *
          * @return List of chunk indices.
          */
-        public List<Long> getTargetMapChunks() {
+        public LongArrayList getTargetMapChunks() {
             return targetMapChunks;
         }
         
-        /**
-         * Gets or rebuilds the map chunks set from explored world chunks.
-         * Uses version counter for O(1) staleness check instead of iterating all chunks.
-         */
-        private Set<Long> getOrBuildMapChunks() {
-            long currentVersion = data.getExploredChunks().getVersion();
-            Set<Long> cached = cachedMapChunks;
-            if (cached != null && cachedMapChunksVersion == currentVersion) {
-                return cached;
-            }
-            
-            Set<Long> mapChunks = new HashSet<>(1024);
-            data.getExploredChunks().forEachExploredChunk(chunkIdx -> {
-                int wx = ChunkUtil.indexToChunkX(chunkIdx);
-                int wz = ChunkUtil.indexToChunkZ(chunkIdx);
-                int mx = wx >> 1;
-                int mz = wz >> 1;
-                long mapChunkIdx = com.hypixel.hytale.math.util.ChunkUtil.indexChunk(mx, mz);
-                mapChunks.add(mapChunkIdx);
-            });
-            
-            cachedMapChunks = mapChunks;
-            cachedMapChunksVersion = currentVersion;
-            return mapChunks;
-        }
-
         @Override
         public void init(int cx, int cz, int startRadius, int endRadius) {
             try {
                 super.init(cx, cz, startRadius, endRadius);
             } catch (Exception ignored) {}
 
-            List<Long> farChunkCleanupKeep = null;
-            List<Long> staleReloadCleanupKeep = null;
+            LongArrayList farChunkCleanupKeep = null;
+            LongArrayList staleReloadCleanupKeep = null;
 
             synchronized (lock) {
                 if (stopped || caveModeActive) {
-                    this.currentIterator = Collections.emptyIterator();
+                    this.currentIterator = LongIterators.EMPTY_ITERATOR;
                     this.initialized = true;
                     return;
                 }
@@ -1643,52 +1609,27 @@ public class WorldMapHook {
 
                 try {
                     if (data == null) {
-                        this.currentIterator = Collections.emptyIterator();
+                        this.currentIterator = LongIterators.EMPTY_ITERATOR;
                         this.initialized = true;
                         return;
                     }
 
-                    long currentExploredVersion;
-                    Set<Long> mapChunksSet;
-                    
+                    ExploredChunksTracker source;
                     if (ModConfig.getInstance().isShareAllExploration()) {
                         World world = PlayerRefUtil.getWorld(tracker.getPlayerRef());
                         String worldName = world != null ? world.getName() : "world";
-                        Set<Long> exploredWorldChunks = ExplorationManager.getInstance().getAllExploredChunks(worldName);
-                        currentExploredVersion = exploredWorldChunks.size();
-                        
-                        if (exploredWorldChunks.isEmpty()) {
-                            bootstrapExploration(cx, cz);
-                            exploredWorldChunks = ExplorationManager.getInstance().getAllExploredChunks(worldName);
-                            currentExploredVersion = exploredWorldChunks.size();
-                        }
-                        
-                        if (cachedSharedMapChunks != null && cachedSharedSource == exploredWorldChunks) {
-                            mapChunksSet = cachedSharedMapChunks;
-                        } else {
-                            mapChunksSet = new HashSet<>(Math.max(16, exploredWorldChunks.size() / 2));
-                            for (Long chunkIdx : exploredWorldChunks) {
-                                int wx = ChunkUtil.indexToChunkX(chunkIdx);
-                                int wz = ChunkUtil.indexToChunkZ(chunkIdx);
-                                long mapChunkIdx = com.hypixel.hytale.math.util.ChunkUtil.indexChunk(wx >> 1, wz >> 1);
-                                mapChunksSet.add(mapChunkIdx);
-                            }
-                            cachedSharedSource = exploredWorldChunks;
-                            cachedSharedMapChunks = mapChunksSet;
-                        }
+                        source = ExplorationManager.getInstance().getAllExploredChunks(worldName);
                     } else {
-                        currentExploredVersion = data.getExploredChunks().getVersion();
-                        
-                        if (data.getExploredChunks().getExploredCount() == 0) {
-                            bootstrapExploration(cx, cz);
-                            currentExploredVersion = data.getExploredChunks().getVersion();
-                        }
-                        
-                        mapChunksSet = getOrBuildMapChunks();
+                        source = data.getExploredChunks();
                     }
 
-                    if (mapChunksSet.isEmpty()) {
-                        this.currentIterator = Collections.emptyIterator();
+                    if (source.getExploredCount() == 0) {
+                        bootstrapExploration(cx, cz);
+                    }
+
+                    int mapChunkCount = source.getMapChunkCount();
+                    if (mapChunkCount == 0) {
+                        this.currentIterator = LongIterators.EMPTY_ITERATOR;
                         this.initialized = true;
                         return;
                     }
@@ -1696,8 +1637,26 @@ public class WorldMapHook {
                     int distanceFromCachedCenter = (cachedCenterX == Integer.MIN_VALUE) ? Integer.MAX_VALUE :
                             Math.abs(cx - cachedCenterX) + Math.abs(cz - cachedCenterZ);
 
+                    boolean rankedChanged = true;
+                    if (source != rankedSource || source.getGeneration() != rankedGeneration ||
+                            distanceFromCachedCenter > RESORT_DISTANCE_THRESHOLD) {
+                        rankedSource = source;
+                        rankedGeneration = source.getGeneration();
+                        cachedCenterX = cx;
+                        cachedCenterZ = cz;
+                        rankedChunks.clear();
+                        source.forEachMapChunk(0, mapChunkCount, rankedChunks::add);
+                        LongArrays.quickSort(rankedChunks.elements(), 0, rankedChunks.size(), this::compareDistance);
+                    } else if (mapChunkCount > rankedChunks.size()) {
+                        int rankedCount = rankedChunks.size();
+                        source.forEachMapChunk(rankedCount, mapChunkCount, rankedChunks::add);
+                        mergeNewChunks(rankedCount);
+                    } else {
+                        rankedChanged = false;
+                    }
+
                     MapExpansionManager.MapBoundaries bounds = data.getMapExpansion().getCurrentBoundaries();
-                    Set<Long> boundaryChunks = new HashSet<>(4);
+                    LongOpenHashSet boundaryChunks = new LongOpenHashSet(4);
 
                     if (bounds.minX != Integer.MAX_VALUE) {
                         boundaryChunks.add(com.hypixel.hytale.math.util.ChunkUtil.indexChunk(bounds.minX >> 1, bounds.minZ >> 1));
@@ -1706,63 +1665,24 @@ public class WorldMapHook {
                         boundaryChunks.add(com.hypixel.hytale.math.util.ChunkUtil.indexChunk(bounds.maxX >> 1, bounds.maxZ >> 1));
                     }
                     // Bounding-box corners can lie outside explored terrain. Only render known tiles.
-                    boundaryChunks.retainAll(mapChunksSet);
-
-                    boolean boundaryChunksChanged = cachedBoundaryChunks == null ||
-                            !boundaryChunks.equals(cachedBoundaryChunks);
-
-                    boolean needsResort = cachedRankedChunks == null ||
-                            distanceFromCachedCenter > RESORT_DISTANCE_THRESHOLD ||
-                            currentExploredVersion != cachedExploredVersion ||
-                            boundaryChunksChanged;
-
-                    List<Long> rankedChunks;
-                    
-                    if (needsResort) {
-                        rankedChunks = new ArrayList<>(mapChunksSet.size());
-                        
-                        for (Long chunk : mapChunksSet) {
-                            if (!boundaryChunks.contains(chunk)) {
-                                rankedChunks.add(chunk);
-                            }
-                        }
-
-                        final int sortCenterX = cx;
-                        final int sortCenterZ = cz;
-                        rankedChunks.sort(Comparator.comparingLong(idx -> {
-                            int mx = com.hypixel.hytale.math.util.ChunkUtil.xOfChunkIndex(idx);
-                            int mz = com.hypixel.hytale.math.util.ChunkUtil.zOfChunkIndex(idx);
-                            long dx = (long) mx - sortCenterX;
-                            long dz = (long) mz - sortCenterZ;
-                            return dx * dx + dz * dz;
-                        }));
-
-                        this.cachedRankedChunks = rankedChunks;
-                        this.cachedCenterX = cx;
-                        this.cachedCenterZ = cz;
-                        this.cachedExploredVersion = currentExploredVersion;
-                        this.cachedBoundaryChunks = new HashSet<>(boundaryChunks);
-                    } else {
-                        rankedChunks = cachedRankedChunks;
-                    }
+                    boundaryChunks.removeIf((long chunk) -> !source.isMapChunkExplored(chunk));
 
                     int maxChunks = ModConfig.getInstance().getActiveMaxChunksToLoad();
-                    int searchLimit = maxChunks - boundaryChunks.size();
-                    if (searchLimit < 0) searchLimit = 0;
-
-                    List<Long> limitedRankedChunks;
-                    if (rankedChunks.size() > searchLimit) {
-                        limitedRankedChunks = new ArrayList<>(searchLimit);
-                        for (int i = 0; i < searchLimit; i++) {
-                            limitedRankedChunks.add(rankedChunks.get(i));
+                    if (rankedChanged || maxChunks != cachedMaxChunks || !boundaryChunks.equals(cachedBoundaryChunks)) {
+                        int searchLimit = Math.max(0, maxChunks - boundaryChunks.size());
+                        LongArrayList target = new LongArrayList(boundaryChunks.size() + Math.min(searchLimit, rankedChunks.size()));
+                        target.addAll(boundaryChunks);
+                        long[] ranked = rankedChunks.elements();
+                        for (int i = 0, n = rankedChunks.size(); i < n && searchLimit > 0; i++) {
+                            if (!boundaryChunks.contains(ranked[i])) {
+                                target.add(ranked[i]);
+                                searchLimit--;
+                            }
                         }
-                    } else {
-                        limitedRankedChunks = rankedChunks;
+                        this.targetMapChunks = target;
+                        this.cachedBoundaryChunks = boundaryChunks;
+                        this.cachedMaxChunks = maxChunks;
                     }
-
-                    this.targetMapChunks = new ArrayList<>(boundaryChunks.size() + limitedRankedChunks.size());
-                    this.targetMapChunks.addAll(boundaryChunks);
-                    this.targetMapChunks.addAll(limitedRankedChunks);
 
                     // Corners excluded from the distance ranking must still be visited by the native scanner.
                     this.currentIterator = this.targetMapChunks.iterator();
@@ -1770,7 +1690,7 @@ public class WorldMapHook {
 
                     if (++cleanupTimer > 100) {
                         cleanupTimer = 0;
-                        farChunkCleanupKeep = limitedRankedChunks;
+                        farChunkCleanupKeep = this.targetMapChunks;
                     }
 
                     if (++pendingReloadCleanupTimer > PENDING_RELOAD_CLEANUP_INTERVAL) {
@@ -1779,7 +1699,7 @@ public class WorldMapHook {
                     }
                 } catch (Exception e) {
                     LOGGER.warning("Error in RestrictedSpiralIterator.init(): " + e.getMessage());
-                    this.currentIterator = Collections.emptyIterator();
+                    this.currentIterator = LongIterators.EMPTY_ITERATOR;
                     this.initialized = true;
                 }
             }
@@ -1795,6 +1715,33 @@ public class WorldMapHook {
             }
         }
         
+        private int compareDistance(long a, long b) {
+            return Long.compare(distanceSquared(a), distanceSquared(b));
+        }
+
+        private long distanceSquared(long chunk) {
+            long dx = (long) com.hypixel.hytale.math.util.ChunkUtil.xOfChunkIndex(chunk) - cachedCenterX;
+            long dz = (long) com.hypixel.hytale.math.util.ChunkUtil.zOfChunkIndex(chunk) - cachedCenterZ;
+            return dx * dx + dz * dz;
+        }
+
+        private void mergeNewChunks(int rankedCount) {
+            long[] ranked = rankedChunks.elements();
+            int end = rankedChunks.size();
+            LongArrays.quickSort(ranked, rankedCount, end, this::compareDistance);
+            long[] added = LongArrays.copy(ranked, rankedCount, end - rankedCount);
+            int i = rankedCount - 1;
+            int j = added.length - 1;
+            int k = end - 1;
+            while (j >= 0) {
+                if (i >= 0 && distanceSquared(ranked[i]) > distanceSquared(added[j])) {
+                    ranked[k--] = ranked[i--];
+                } else {
+                    ranked[k--] = added[j--];
+                }
+            }
+        }
+
         /**
          * Bootstraps initial exploration chunks when none exist.
          */
@@ -1828,7 +1775,7 @@ public class WorldMapHook {
         /**
          * Removes stale entries from the tracker's pendingReloadChunks and pendingReloadFutures that are no longer in the current target chunks list.
          */
-        private void cleanupStalePendingReloads(List<Long> currentTargetChunks) {
+        private void cleanupStalePendingReloads(LongArrayList currentTargetChunks) {
             try {
                 Object pendingReloadChunksObj = TrackerImageAccess.reloads(tracker);
                 Object pendingReloadFuturesObj = TrackerImageAccess.requests(tracker);
@@ -1837,7 +1784,7 @@ public class WorldMapHook {
                 boolean hasPendingFutures = pendingReloadFuturesObj instanceof Map<?, ?> futuresMap && !futuresMap.isEmpty();
                 if (!hasPendingChunks && !hasPendingFutures) return;
 
-                Set<Long> currentTargetSet = new HashSet<>(currentTargetChunks);
+                LongOpenHashSet currentTargetSet = new LongOpenHashSet(currentTargetChunks);
 
                 runWithTrackerWriteLock(tracker, () -> {
                     int removedChunks = 0;
@@ -1879,7 +1826,7 @@ public class WorldMapHook {
             }
         }
 
-        private void cleanupFarChunks(List<Long> keepChunks) {
+        private void cleanupFarChunks(LongArrayList keepChunks) {
             try {
                 Object loadedObj = TrackerImageAccess.loaded(tracker);
                 if (!(loadedObj instanceof Set<?> loadedSet)) {
@@ -1891,7 +1838,7 @@ public class WorldMapHook {
                     if (loadedSet.size() <= 20000) {
                         return;
                     }
-                    Set<Long> keepSet = new HashSet<>(keepChunks);
+                    LongOpenHashSet keepSet = new LongOpenHashSet(keepChunks);
                     Iterator<?> it = loadedSet.iterator();
                     while (it.hasNext()) {
                         Object obj = it.next();
@@ -1926,18 +1873,18 @@ public class WorldMapHook {
         @Override
         public boolean hasNext() {
             if (stopped || caveModeActive) return false;
-            Iterator<Long> iter = currentIterator;
+            LongIterator iter = currentIterator;
             return iter != null && iter.hasNext();
         }
 
         @Override
         public long next() {
-            Iterator<Long> iter = currentIterator;
+            LongIterator iter = currentIterator;
             if (stopped || iter == null || !iter.hasNext())
                 return 0;
 
             try {
-                long next = iter.next();
+                long next = iter.nextLong();
                 int mx = com.hypixel.hytale.math.util.ChunkUtil.xOfChunkIndex(next);
                 int mz = com.hypixel.hytale.math.util.ChunkUtil.zOfChunkIndex(next);
                 long dx = (long) mx - centerX;
@@ -1973,7 +1920,7 @@ public class WorldMapHook {
             // Once every target chunk has been handed out, report the goal radius so the
             // tracker's sentViewRadius converges and updateWorldMap idles between moves
             // instead of re-scanning the whole loaded set every WorldMap tick.
-            Iterator<Long> iter = currentIterator;
+            LongIterator iter = currentIterator;
             if (iter == null || !iter.hasNext()) {
                 return currentGoalRadius;
             }

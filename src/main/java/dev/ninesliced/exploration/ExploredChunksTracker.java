@@ -1,30 +1,31 @@
 package dev.ninesliced.exploration;
 
 import dev.ninesliced.components.ExplorationComponent;
+import dev.ninesliced.utils.ChunkUtil;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /**
  * Thread-safe tracker for the set of explored chunks.
  * Uses a persistent component if available, otherwise falls back to memory storage.
  */
 public class ExploredChunksTracker {
-    private final Set<Long> memoryExploredChunks;
+    private final LongSet memoryExploredChunks;
     private final ExplorationComponent persistentComponent;
+    private final LongSet mapChunks = new LongOpenHashSet();
+    private final LongArrayList mapChunkOrder = new LongArrayList();
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
-    
-    private volatile long version = 0;
-    
-    private volatile Set<Long> cachedSnapshot = null;
-    private volatile long cachedSnapshotVersion = -1;
+
+    private volatile int generation = 0;
+    private volatile ExploredChunksTracker sharedTracker;
 
     /**
      * Creates a new tracker.
@@ -34,10 +35,39 @@ public class ExploredChunksTracker {
     public ExploredChunksTracker(@Nullable ExplorationComponent component) {
         this.persistentComponent = component;
         if (component == null) {
-            this.memoryExploredChunks = ConcurrentHashMap.newKeySet();
+            this.memoryExploredChunks = new LongOpenHashSet();
         } else {
             this.memoryExploredChunks = null;
+            component.getExploredChunks().forEach((long chunkIndex) -> addMapChunk(chunkIndex));
         }
+    }
+
+    private LongSet chunks() {
+        return persistentComponent != null ? persistentComponent.getExploredChunks() : memoryExploredChunks;
+    }
+
+    private boolean addChunk(long chunkIndex) {
+        if (!chunks().add(chunkIndex)) {
+            return false;
+        }
+        addMapChunk(chunkIndex);
+        return true;
+    }
+
+    private void addMapChunk(long chunkIndex) {
+        long mapChunk = ChunkUtil.chunkCoordsToIndex(ChunkUtil.indexToChunkX(chunkIndex) >> 1, ChunkUtil.indexToChunkZ(chunkIndex) >> 1);
+        if (mapChunks.add(mapChunk)) {
+            mapChunkOrder.add(mapChunk);
+        }
+    }
+
+    public void setSharedTracker(@Nullable ExploredChunksTracker tracker) {
+        this.sharedTracker = tracker;
+    }
+
+    @Nullable
+    public ExploredChunksTracker getSharedTracker() {
+        return sharedTracker;
     }
 
     /**
@@ -47,26 +77,18 @@ public class ExploredChunksTracker {
      * @return true if the chunk was newly added, false if already explored.
      */
     public boolean markChunkExplored(long chunkIndex) {
-        if (persistentComponent != null) {
-            boolean added = persistentComponent.addExploredChunk(chunkIndex);
-            if (added) {
-                version++;
-                cachedSnapshot = null;
-            }
-            return added;
-        }
-
+        boolean added;
         lock.writeLock().lock();
         try {
-            boolean added = memoryExploredChunks.add(chunkIndex);
-            if (added) {
-                version++;
-                cachedSnapshot = null;
-            }
-            return added;
+            added = addChunk(chunkIndex);
         } finally {
             lock.writeLock().unlock();
         }
+        ExploredChunksTracker shared = sharedTracker;
+        if (added && shared != null) {
+            shared.markChunkExplored(chunkIndex);
+        }
+        return added;
     }
 
     /**
@@ -77,31 +99,29 @@ public class ExploredChunksTracker {
      */
     public int markChunksExplored(@Nonnull Set<Long> chunkIndices) {
         if (chunkIndices.isEmpty()) return 0;
-        
-        if (persistentComponent != null) {
-            int added = 0;
+
+        int added = 0;
+        lock.writeLock().lock();
+        try {
             for (Long chunk : chunkIndices) {
-                if (persistentComponent.addExploredChunk(chunk)) {
+                if (addChunk(chunk)) {
                     added++;
                 }
             }
-            if (added > 0) {
-                version++;
-                cachedSnapshot = null;
-            }
-            return added;
+        } finally {
+            lock.writeLock().unlock();
         }
+        ExploredChunksTracker shared = sharedTracker;
+        if (added > 0 && shared != null) {
+            shared.markChunksExplored(chunkIndices);
+        }
+        return added;
+    }
 
+    public void markChunksExplored(@Nonnull ExploredChunksTracker source) {
         lock.writeLock().lock();
         try {
-            int sizeBefore = memoryExploredChunks.size();
-            memoryExploredChunks.addAll(chunkIndices);
-            int added = memoryExploredChunks.size() - sizeBefore;
-            if (added > 0) {
-                version++;
-                cachedSnapshot = null;
-            }
-            return added;
+            source.forEachExploredChunk(this::addChunk);
         } finally {
             lock.writeLock().unlock();
         }
@@ -114,81 +134,76 @@ public class ExploredChunksTracker {
      * @return True if explored.
      */
     public boolean isChunkExplored(long chunkIndex) {
-        if (persistentComponent != null) {
-            return persistentComponent.isExplored(chunkIndex);
-        }
-
         lock.readLock().lock();
         try {
-            return memoryExploredChunks.contains(chunkIndex);
+            return chunks().contains(chunkIndex);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    public boolean isMapChunkExplored(long mapChunkIndex) {
+        lock.readLock().lock();
+        try {
+            return mapChunks.contains(mapChunkIndex);
         } finally {
             lock.readLock().unlock();
         }
     }
 
     /**
-     * Gets a cached, unmodifiable snapshot of all explored chunk indices.
-     * This is dramatically faster than creating a new HashSet copy every call.
-     * The snapshot is automatically invalidated when chunks are added/removed.
+     * Gets a snapshot of all explored chunk indices.
      *
-     * @return Unmodifiable set of all explored chunk indices.
+     * @return Set of all explored chunk indices.
      */
     @Nonnull
-    public Set<Long> getExploredChunks() {
-        long currentVersion = version;
-        Set<Long> snapshot = cachedSnapshot;
-        if (snapshot != null && cachedSnapshotVersion == currentVersion) {
-            return snapshot;
+    public LongSet getExploredChunks() {
+        lock.readLock().lock();
+        try {
+            return new LongOpenHashSet(chunks());
+        } finally {
+            lock.readLock().unlock();
         }
-        
-        if (persistentComponent != null) {
-            snapshot = Collections.unmodifiableSet(new HashSet<>(persistentComponent.getExploredChunks()));
-        } else {
-            lock.readLock().lock();
-            try {
-                snapshot = Collections.unmodifiableSet(new HashSet<>(memoryExploredChunks));
-            } finally {
-                lock.readLock().unlock();
-            }
-        }
-        
-        cachedSnapshot = snapshot;
-        cachedSnapshotVersion = currentVersion;
-        return snapshot;
     }
-    
+
     /**
      * Iterates over all explored chunks without creating a copy.
      * This is the most efficient way to process all explored chunks.
      *
      * @param action The action to perform on each chunk index.
      */
-    public void forEachExploredChunk(@Nonnull Consumer<Long> action) {
-        if (persistentComponent != null) {
-            for (Long chunk : persistentComponent.getExploredChunks()) {
-                action.accept(chunk);
-            }
-            return;
-        }
-
+    public void forEachExploredChunk(@Nonnull LongConsumer action) {
         lock.readLock().lock();
         try {
-            for (Long chunk : memoryExploredChunks) {
-                action.accept(chunk);
+            chunks().forEach(action);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    public int getMapChunkCount() {
+        lock.readLock().lock();
+        try {
+            return mapChunkOrder.size();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    public void forEachMapChunk(int from, int to, @Nonnull LongConsumer action) {
+        lock.readLock().lock();
+        try {
+            int end = Math.min(to, mapChunkOrder.size());
+            for (int i = from; i < end; i++) {
+                action.accept(mapChunkOrder.getLong(i));
             }
         } finally {
             lock.readLock().unlock();
         }
     }
 
-    /**
-     * Gets the current version counter. Incremented on every mutation.
-     * Callers can use this to efficiently detect changes without computing hashCode().
-     *
-     * @return The current version.
-     */
-    public long getVersion() {
-        return version;
+    public int getGeneration() {
+        return generation;
     }
 
     /**
@@ -197,13 +212,9 @@ public class ExploredChunksTracker {
      * @return The number of explored chunks.
      */
     public int getExploredCount() {
-        if (persistentComponent != null) {
-            return persistentComponent.getExploredChunks().size();
-        }
-
         lock.readLock().lock();
         try {
-            return memoryExploredChunks.size();
+            return chunks().size();
         } finally {
             lock.readLock().unlock();
         }
@@ -213,18 +224,12 @@ public class ExploredChunksTracker {
      * Clears all explored chunks data.
      */
     public void clear() {
-        if (persistentComponent != null) {
-            persistentComponent.getExploredChunks().clear();
-            version++;
-            cachedSnapshot = null;
-            return;
-        }
-
         lock.writeLock().lock();
         try {
-            memoryExploredChunks.clear();
-            version++;
-            cachedSnapshot = null;
+            chunks().clear();
+            mapChunks.clear();
+            mapChunkOrder.clear();
+            generation++;
         } finally {
             lock.writeLock().unlock();
         }

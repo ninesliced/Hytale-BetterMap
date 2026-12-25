@@ -5,6 +5,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import dev.ninesliced.configs.CavePersistence;
 import dev.ninesliced.configs.ExplorationPersistence;
+import dev.ninesliced.exploration.ExploredChunksTracker;
 import dev.ninesliced.exploration.ExplorationTracker;
 import dev.ninesliced.configs.ModConfig;
 import dev.ninesliced.utils.PlayerRefUtil;
@@ -142,7 +143,7 @@ public class ExplorationManager {
         if (persistenceEnabled && persistence != null) {
             persistence.save(player);
             if (player.getWorld() != null) {
-                invalidatePersistedChunksCache(player.getWorld().getName());
+                mergeSavedPlayerChunks(PlayerRefUtil.getUsername(player), player.getWorld().getName());
             }
         }
         if (persistenceEnabled && cavePersistence != null && ModConfig.getInstance().isCaveModeEnabled()) {
@@ -160,10 +161,20 @@ public class ExplorationManager {
     public void savePlayerData(String playerName, UUID playerUUID, String worldName) {
         if (persistenceEnabled) {
             persistence.save(playerName, playerUUID, worldName);
-            invalidatePersistedChunksCache(worldName);
+            mergeSavedPlayerChunks(playerName, worldName);
             if (cavePersistence != null && ModConfig.getInstance().isCaveModeEnabled()) {
                 cavePersistence.save(playerName, playerUUID, worldName);
             }
+        }
+    }
+
+    private final Map<String, ExploredChunksTracker> worldExploredChunks = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void mergeSavedPlayerChunks(String playerName, String worldName) {
+        ExploredChunksTracker worldChunks = worldExploredChunks.get(worldName);
+        ExplorationTracker.PlayerExplorationData data = ExplorationTracker.getInstance().getPlayerData(playerName);
+        if (worldChunks != null && data != null && data.getExploredChunks().getSharedTracker() != worldChunks) {
+            worldChunks.markChunksExplored(data.getExploredChunks());
         }
     }
 
@@ -171,63 +182,28 @@ public class ExplorationManager {
      * Gets all explored chunks for a given world, combining persistence and active data.
      *
      * @param worldName The world name.
-     * @return A set of all explored chunks.
+     * @return The tracker of all explored chunks.
      */
-    private final Map<String, Set<Long>> cachedAllExploredChunks = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Map<String, Long> cachedAllExploredVersion = new java.util.concurrent.ConcurrentHashMap<>();
+    public ExploredChunksTracker getAllExploredChunks(String worldName) {
+        ExploredChunksTracker worldChunks = worldExploredChunks.computeIfAbsent(worldName, w -> {
+            ExploredChunksTracker chunks = new ExploredChunksTracker(null);
+            if (persistenceEnabled) {
+                chunks.markChunksExplored(persistence.loadAllChunks(w));
+            }
+            return chunks;
+        });
 
-    /**
-     * Cached union of all persisted exploration files per world. Reading these files on
-     * every getAllExploredChunks cache miss meant disk I/O on the WorldMap thread whenever
-     * any player explored a chunk; instead we load once and invalidate on save/reset.
-     */
-    private final Map<String, Set<Long>> cachedPersistedChunks = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private void invalidatePersistedChunksCache(String worldName) {
-        if (worldName != null) {
-            cachedPersistedChunks.remove(worldName);
-        }
-    }
-
-    public java.util.Set<Long> getAllExploredChunks(String worldName) {
-        long combinedVersion = 0;
-        int playerCount = 0;
         for (ExplorationTracker.PlayerExplorationData data : ExplorationTracker.getInstance().getAllPlayerDataSnapshot().values()) {
-            String dataWorld = data.getWorldName();
-            if (dataWorld == null || !dataWorld.equals(worldName)) continue;
-            combinedVersion += data.getExploredChunks().getVersion();
-            playerCount++;
-        }
-        combinedVersion = combinedVersion * 31 + playerCount;
-        
-        Long cachedVersion = cachedAllExploredVersion.get(worldName);
-        if (cachedVersion != null && cachedVersion == combinedVersion) {
-            Set<Long> cached = cachedAllExploredChunks.get(worldName);
-            if (cached != null) {
-                return cached;
+            ExploredChunksTracker playerChunks = data.getExploredChunks();
+            boolean inWorld = worldName.equals(data.getWorldName());
+            if (inWorld && playerChunks.getSharedTracker() != worldChunks) {
+                playerChunks.setSharedTracker(worldChunks);
+                worldChunks.markChunksExplored(playerChunks);
+            } else if (!inWorld && playerChunks.getSharedTracker() == worldChunks) {
+                playerChunks.setSharedTracker(null);
             }
         }
-        
-        Set<Long> allChunks = new HashSet<>();
-
-        if (persistenceEnabled) {
-            allChunks.addAll(cachedPersistedChunks.computeIfAbsent(worldName, w -> persistence.loadAllChunks(w)));
-        }
-
-        Universe universe = Universe.get();
-        if (universe != null) {
-            for (ExplorationTracker.PlayerExplorationData data : ExplorationTracker.getInstance().getAllPlayerDataSnapshot().values()) {
-                String dataWorld = data.getWorldName();
-                if (dataWorld == null || !dataWorld.equals(worldName)) {
-                    continue;
-                }
-                allChunks.addAll(data.getExploredChunks().getExploredChunks());
-            }
-        }
-
-        cachedAllExploredChunks.put(worldName, allChunks);
-        cachedAllExploredVersion.put(worldName, combinedVersion);
-        return allChunks;
+        return worldChunks;
     }
 
     /**
@@ -283,14 +259,13 @@ public class ExplorationManager {
             runtimeResetCount++;
         }
 
-        cachedAllExploredChunks.clear();
-        cachedAllExploredVersion.clear();
-        cachedPersistedChunks.clear();
-
         int deletedFiles = 0;
         if (persistenceEnabled && persistence != null) {
             deletedFiles = persistence.clearAllData();
         }
+
+        // Last, so a union that a map tick loads while the files are deleted is dropped too.
+        worldExploredChunks.clear();
 
         LOGGER.info("Reset map exploration for " + runtimeResetCount + " tracked player state(s); deleted " + deletedFiles + " persisted file(s)");
         return deletedFiles;
@@ -359,8 +334,7 @@ public class ExplorationManager {
             }
         }
 
-        cachedAllExploredChunks.clear();
-        cachedAllExploredVersion.clear();
+        worldExploredChunks.clear();
         return deletedFiles;
     }
 
@@ -443,7 +417,6 @@ public class ExplorationManager {
         if (!persistenceEnabled) return;
 
         persistence.saveAllPlayers();
-        cachedPersistedChunks.clear();
         if (cavePersistence != null && ModConfig.getInstance().isCaveModeEnabled()) {
             cavePersistence.saveAllPlayers();
         }
