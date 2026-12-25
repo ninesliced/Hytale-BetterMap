@@ -259,6 +259,7 @@ public class ExplorationListener {
                 }
 
                 ExplorationTracker.getInstance().removePlayerData(playerName);
+                cleanupCaveModeStateByName(playerName);
             }
 
             playerWorlds.put(playerName, newWorldName);
