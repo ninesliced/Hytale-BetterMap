@@ -168,6 +168,20 @@ public class ExplorationManager {
     }
 
     /**
+     * Accepts saves again for a player whose data failed to load, once that player's live data was discarded.
+     *
+     * @param playerUUID The player's UUID.
+     */
+    public void allowSaves(@Nonnull UUID playerUUID) {
+        if (persistence != null) {
+            persistence.allowSaves(playerUUID);
+        }
+        if (cavePersistence != null) {
+            cavePersistence.allowSaves(playerUUID);
+        }
+    }
+
+    /**
      * Gets all explored chunks for a given world, combining persistence and active data.
      *
      * @param worldName The world name.
